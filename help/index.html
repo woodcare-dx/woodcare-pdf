@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ウッドケアPDF 説明書</title>
+<link rel="icon" type="image/png" href="../favicon.png">
+<style>
+:root{--bg:#f6f4ef;--panel:#fff;--fg:#1f2530;--muted:#6b7280;--line:#e2ded6;--accent:#3d7a3a;--brown:#7a5230}
+@media (prefers-color-scheme:dark){:root{--bg:#171a20;--panel:#1f242d;--fg:#e8eaee;--muted:#9aa3b2;--line:#2e3542;--accent:#7fc27a;--brown:#c9a07a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;line-height:1.75;font-size:15px}
+header{background:var(--brown);color:#fff;padding:18px 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header img{width:36px;height:36px;border-radius:8px}
+header h1{margin:0;font-size:20px}
+header .sub{font-size:12px;opacity:.85;width:100%}
+.wrap{max-width:980px;margin:0 auto;padding:16px}
+nav{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:16px 0}
+nav ol{margin:0;padding-left:20px;columns:2;column-gap:24px}
+nav a{color:var(--accent);text-decoration:none}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:16px 0}
+h2{margin:0 0 10px;font-size:18px;border-left:5px solid var(--accent);padding-left:10px}
+h3{margin:18px 0 6px;font-size:15px;color:var(--brown)}
+figure{margin:12px 0}
+figure img{max-width:100%;border:1px solid var(--line);border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+figcaption{font-size:12px;color:var(--muted);margin-top:4px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+th{background:rgba(61,122,58,.08)}
+.note{background:rgba(61,122,58,.08);border-left:4px solid var(--accent);padding:8px 12px;border-radius:4px;margin:10px 0}
+.warn{background:rgba(200,50,30,.08);border-left:4px solid #c8321e;padding:8px 12px;border-radius:4px;margin:10px 0}
+kbd{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:13px}
+ul,ol{padding-left:22px}
+footer{color:var(--muted);font-size:12px;text-align:center;padding:20px}
+@media (max-width:600px){nav ol{columns:1}}
+@media print{header{color:#000;background:none}section,nav{break-inside:avoid;border:none}}
+</style>
+</head>
+<body>
+<header><img src="../favicon.png" alt=""><h1>ウッドケアPDF 操作説明書</h1><span class="sub">社内用 ・ ウッドケア IT・DX推進部 ・ 2026年12月版（ツールは随時更新されます。動きがおかしいときは <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> で再読み込み）</span></header>
+<div class="wrap">
+<nav><ol>
+<li><a href="#s1">開き方（ドライブから）</a></li>
+<li><a href="#s2">画面の見方</a></li>
+<li><a href="#s3">文字を書く・直す</a></li>
+<li><a href="#s4">定型文と担当者名</a></li>
+<li><a href="#s5">印影と画像</a></li>
+<li><a href="#s6">消す（文字消去・修正テープ・墨消し・ゴミ箱）</a></li>
+<li><a href="#s7">ページを整理</a></li>
+<li><a href="#s8">入力フォーム付きPDF</a></li>
+<li><a href="#s9">文字認識（OCR）</a></li>
+<li><a href="#s10">保存と困ったときのQ&amp;A</a></li>
+</ol></nav>
+
+<section id="s1"><h2>1. 開き方（ドライブから）</h2>
+<ol>
+<li>Googleドライブで開きたいPDFを<b>右クリック</b> →「<b>アプリで開く</b>」→「<b>ウッドケアPDF</b>」。</li>
+<li>初めてのときだけGoogleのログイン許可の画面が出ます。<b>仕事用アカウント（woodcare7.com）</b>を選んで「許可」。許可は1時間有効で、そのあいだは次のPDFもそのまま開きます。</li>
+<li>「ドライブから開く」ボタンが出たら押してください（ブラウザがログイン画面を止めたときに出ます）。毎回自動にしたいときは、アドレスバー右端の「ポップアップがブロックされました」のアイコン →「常に許可する」→「完了」。</li>
+</ol>
+<div class="note"><b>ダブルクリックだけで開くようにする</b>：ドライブの歯車（設定）→「アプリの管理」→ ウッドケアPDF の「デフォルトで使用」にチェック。この設定は<b>一人ずつ自分のアカウントで</b>行います。</div>
+<p>ドライブを使わずに開くこともできます：<a href="../">ツールのページ</a>を開いて「開く」、またはPDFをドラッグ＆ドロップ。この場合の保存はパソコンへのダウンロードです。</p>
+</section>
+
+<section id="s2"><h2>2. 画面の見方</h2>
+<figure><img src="01_screen.jpg" alt="画面全体"><figcaption>左：ページ一覧（クリックで表示、ドラッグで並べ替え）／中央：ページ／右：設定（文字の色・大きさなど）とページ情報</figcaption></figure>
+<figure><img src="02_toolbar.jpg" alt="ツールバー"><figcaption>上段：ファイル名（クリックで変更）・開く・追加して結合・白紙ページ追加・保存。下段：書き込み／マーク／消す／ページ の各ツール</figcaption></figure>
+<p><b>基本の操作</b>：ツールを選ぶ → ページの置きたい場所をクリック（またはドラッグ）→ 置かれたら自動で「選択」に戻ります。置いたものはクリックで選ばれ、右下の小さな四角で大きさ、<kbd>Delete</kbd> で削除、<kbd>Ctrl</kbd>+<kbd>Z</kbd> でやり直し。</p>
+<table><tr><th>キー</th><th>動き</th></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>元に戻す</td></tr>
+<tr><td><kbd>Delete</kbd></td><td>選んだ書き込みを削除</td></tr>
+<tr><td><kbd>Backspace</kbd></td><td>文字枠の中では1文字ずつ消す（枠は消えません）</td></tr>
+<tr><td>矢印キー</td><td>文字枠の中でカーソル移動</td></tr>
+<tr><td><kbd>Ctrl</kbd>+矢印</td><td>選んだ枠を1ポイント動かす（<kbd>Shift</kbd>も押すと10ポイント）</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>選択ツールに戻る／ページ整理画面を閉じる</td></tr></table>
+</section>
+
+<section id="s3"><h2>3. 文字を書く・直す</h2>
+<h3>新しく書く</h3>
+<p>「文字」を選んでページをクリック。表のマスの中にマウスを乗せると青く光り、クリックするとマスにぴったりの枠になります（スキャンした表でも効きます）。</p>
+<figure><img src="03_cellhint.jpg" alt="マスの認識"><figcaption>マスとして認識した場所が青く光る</figcaption></figure>
+<figure><img src="04_textcell.jpg" alt="マスに入力"><figcaption>クリックするとマスに合わせた枠ができ、そのまま入力できる</figcaption></figure>
+<h3>もともとある文字を直す</h3>
+<p>「文字」を選ぶと、ページ内の文字が行ごとに青く光ります。直したい行をクリックすると、その行を白で消し、同じ位置・同じ大きさの枠に同じ文字が入った状態になります。クリックした位置にカーソルが入るので、そのまま打ち直してください。</p>
+<figure><img src="05_editline_hover.jpg" alt="既存文字にマウスを乗せた状態"><figcaption>既存の行にマウスを乗せると青く光る</figcaption></figure>
+<figure><img src="06_editline.jpg" alt="既存文字を編集中"><figcaption>クリックすると編集できる枠に変わる（枠に収まらないときは文字が自動で小さくなります）</figcaption></figure>
+<h3>枠の操作</h3>
+<figure><img src="15_selected.jpg" alt="選択した文字枠"><figcaption>左上の「✥ 移動」をドラッグで枠ごと移動、「🗑 削除」で削除、右下の四角で大きさ</figcaption></figure>
+<ul><li>枠の中をクリック：その位置にカーソル。枠の外をクリックで選択解除、もう一度クリックで続きを書けます。</li>
+<li>文字の色・大きさ・太さは右の「設定」で（次に置く枠から効きます）。</li>
+<li>「日付」：今日の日付を令和表記で置きます。マスの中なら自動でマスに合わせます。</li></ul>
+<div class="warn">スキャン画像の文字は、そのままでは認識されません。先に「<a href="#s9">文字認識(OCR)</a>」を実行してください。</div>
+</section>
+
+<section id="s4"><h2>4. 定型文と担当者名</h2>
+<p>「定型文」を選んでページをクリックすると一覧が出ます。文を選んで「この文を置く」（ダブルクリックでも可）。マスの中ならマスに合わせて置きます。</p>
+<figure><img src="07_snippet.jpg" alt="定型文の画面"><figcaption>最初から「受領しました」「原本と相違ありません」「担当者名」「事業所名＋住所」などが入っています。「追加」「編集」「削除」で自由に変えられます</figcaption></figure>
+<p>文の中の <code>{担当者}</code> <code>{日付}</code> <code>{西暦日付}</code> は、置いた瞬間に名前や今日の日付に差し替わります。</p>
+<div class="note"><b>担当者名</b>：ドライブから開くと、自分のGoogleアカウントの名前が自動で入ります。「tutomu igei」のような表記なら、画面上部の「担当者名」欄で「伊藝 勉」に直してください。以後その名前が使われます。</div>
+<p>登録した定型文は、自分のパソコンのブラウザにだけ保存されます（他の人や他のパソコンには引き継がれません）。</p>
+</section>
+
+<section id="s5"><h2>5. 印影と画像</h2>
+<p>「印影」を選んで押したい場所をクリックすると、3種類から選べます。</p>
+<figure><img src="08_hanko.jpg" alt="印影の画面"><figcaption>丸印（文字から）／角印（文字から）／登録した印影</figcaption></figure>
+<table><tr><th>種類</th><th>使い方</th></tr>
+<tr><td>丸印（文字から）</td><td>姓など1〜4文字を入れると赤い丸印を作ります（8〜15mm）</td></tr>
+<tr><td>角印（文字から）</td><td>「合同会社ウッドケア之印」のように入れると、縦書き・右から左の角印を作ります（18〜24mm）</td></tr>
+<tr><td>登録した印影</td><td>実物の印影の写真やPNGを「画像から登録」。背景を自動で透明にし、赤い部分だけを残します。次回からワンクリック</td></tr></table>
+<figure><img src="09_hanko_placed.jpg" alt="置いた角印"><figcaption>置いたあとは、ドラッグで移動、右下の四角で大きさを調整</figcaption></figure>
+<div class="warn">登録した印影は自分のパソコンのブラウザにだけ保存されます。会社の角印データはツール本体には入っていません（ツールは誰でも開ける場所にあるため）。使う人がそれぞれ登録してください。</div>
+<p><b>画像</b>：「画像」を選んでクリック → PNG／JPEGを選ぶとその場所に置きます。</p>
+</section>
+
+<section id="s6"><h2>6. 消す（文字消去・修正テープ・墨消し・ゴミ箱）</h2>
+<figure><img src="16_erase.jpg" alt="文字消去"><figcaption>「文字消去」で文字にマウスを乗せると青く光り、クリックでその文字にぴったりの白を貼る</figcaption></figure>
+<table><tr><th>ツール</th><th>操作</th><th>仕組みと使いどころ</th></tr>
+<tr><td>文字消去</td><td>消したい文字をクリック</td><td>その文字にぴったりの白を貼ります。見た目を直すとき。元のデータは残ります</td></tr>
+<tr><td>修正テープ</td><td>範囲をドラッグ</td><td>好きな範囲を白で覆います。スキャン画像にも効きます。元のデータは残ります</td></tr>
+<tr><td>墨消し</td><td>文字をクリックまたは範囲をドラッグ</td><td>保存時にそのページを画像にして、覆った部分のデータごと消します。<b>個人情報を隠して外に出すときは必ずこちら</b></td></tr>
+<tr><td>ゴミ箱</td><td>ボタンを押す</td><td>このツールで加えた書き込みを、このページ（または全ページ）まとめて削除。元のPDFの内容は消えません</td></tr></table>
+<div class="warn">「文字消去」「修正テープ」は白で覆っただけなので、白をどければ中身が読めます。利用者の名前や番号を隠して外部に渡すときは「墨消し」を使い、保存前のプレビューで黒くなっていることを確認してください。</div>
+</section>
+
+<section id="s7"><h2>7. ページを整理</h2>
+<figure><img src="10_organize.jpg" alt="ページを整理の画面"><figcaption>全ページがサムネイルで並ぶ。クリックで選択、Shift+クリックで範囲、Ctrl+クリックで追加。マウスを乗せると右上に回転・削除が出る</figcaption></figure>
+<ul>
+<li>回転・削除：選んでから上のボタン（<kbd>Delete</kbd>キーでも削除）。全ページ削除はできません。</li>
+<li>並べ替え：ドラッグで移動。</li>
+<li>抜き出して保存：選んだページだけを別のPDFに。「抜き出したページを元から削除」にチェックすると分割になります。</li>
+<li>元に戻す：この画面内の操作も1手ずつ戻せます。閉じる（<kbd>Esc</kbd>）で編集画面へ。ダブルクリックでそのページを開きます。</li>
+</ul>
+<p><b>結合</b>：上部の「追加して結合」で別のPDFを後ろに足し、「ページを整理」で順番を整えます。「白紙ページ追加」もあります。</p>
+<div class="note">回転したページは中身を描き直して保存するため、そのページの入力フォーム欄やリンクは消えます（文字や図は残ります）。</div>
+</section>
+
+<section id="s8"><h2>8. 入力フォーム付きPDF</h2>
+<p>Acrobatで作った入力欄付きの書式（申請書など）は、開くと「入力欄（フォーム）が○件あります」と出て、欄が薄い青の枠で表示されます。枠をクリックしてそのまま入力。チェック欄はクリックで切り替え、選択リストはプルダウンで選びます。</p>
+<figure><img src="14_form.jpg" alt="フォーム入力"><figcaption>入力中の欄は黄色、入力できる欄は薄い青</figcaption></figure>
+<div class="warn">保存すると入力内容は文字として書類に焼き込まれ、入力欄そのものは取り除かれます（提出・印刷用の形）。あとから書き換えたいときは元の空の書式から開き直すため、<b>書式は上書きせず「別名で保存」</b>してください。</div>
+</section>
+
+<section id="s9"><h2>9. 文字認識（OCR）</h2>
+<p>スキャンやFAXの「画像だけのPDF」は、そのままでは文字を選べません。「文字認識(OCR)」を押して「このページだけ／全ページ」を選ぶと文字を読み取ります（1ページ数秒〜十数秒。初回は部品の読み込みで少し待ちます）。</p>
+<figure><img src="13_ocr.jpg" alt="OCRの画面"></figure>
+<ul><li>読み取り後：文字消去・既存文字の編集がスキャンPDFでも効きます。</li>
+<li>保存すると「検索・コピーできるPDF」になり、ドライブの検索でも中身が引っかかります（見た目は変わりません）。</li>
+<li>処理はパソコンの中だけで行い、画像を外部に送りません。</li>
+<li>精度：活字はおおむね読めます。手書き・薄いFAX・縦書きは苦手です。</li></ul>
+</section>
+
+<section id="s10"><h2>10. 保存と困ったときのQ&amp;A</h2>
+<figure><img src="11_save.jpg" alt="保存の画面"><figcaption>保存先を選ぶ（ドライブに別名／上書き／フォルダを選ぶ／ダウンロード）</figcaption></figure>
+<figure><img src="12_preview.jpg" alt="保存前プレビュー"><figcaption>「この内容で保存します」：実際に保存されるPDFをそのまま描いたプレビュー。向きや書き込みを確認して「保存」</figcaption></figure>
+<table><tr><th>保存先</th><th>こうなる</th></tr>
+<tr><td>ドライブに別名で保存</td><td>元のファイルと同じフォルダに新しいファイル（普段はこれ）</td></tr>
+<tr><td>元のファイルを上書き</td><td>中身を置き換え。ドライブの版履歴から前の状態に戻せます</td></tr>
+<tr><td>フォルダを選んで保存</td><td>ドライブの別の場所（共有ドライブ含む）を選んで保存</td></tr>
+<tr><td>ダウンロード</td><td>このパソコンに保存</td></tr></table>
+<p>ファイル名は左上の名前をクリックして変えられます。保存したPDFは、回転や書き込みが焼き込まれた「普通のPDF」になり、どのソフトでも同じように見えます。</p>
+<h3>Q&amp;A</h3>
+<p><b>Q. ボタンが見当たらない・動きがおかしい</b> → <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> で再読み込み。ツールは随時更新されています。</p>
+<p><b>Q. 「ドライブから開けませんでした（404）」</b> → ログイン画面で選んだアカウントが仕事用と違う可能性。再読み込みして woodcare7.com のアカウントを選び直してください。</p>
+<p><b>Q. ドライブで「アプリで開く」にウッドケアPDFがない</b> → 管理者に連絡。全員に配布済みですが、反映に時間がかかることがあります。</p>
+<p><b>Q. Backspaceを押したら枠ごと消えた</b> → 現在は枠の中の1文字ずつ消える動きです。枠ごと消すのは <kbd>Delete</kbd> か「🗑 削除」。</p>
+<p><b>Q. パスワード付きPDF</b> → 開くときにパスワードを聞かれます。パスワード付きでの保存は現在未対応です。</p>
+<p>問い合わせ：ウッドケア IT・DX推進部（伊藝）</p>
+</section>
+</div>
+<footer>ウッドケアPDF ・ 合同会社ウッドケア ・ 社内用</footer>
+</body>
+</html>
