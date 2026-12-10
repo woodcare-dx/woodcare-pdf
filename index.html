@@ -723,14 +723,14 @@ function parseRange(s,n){const set=new Set();for(const part of s.split(/[,、\s]
 // ドライブの「アプリで開く」は ?state={"ids":[...],"action":"open"} を付けてこのページを開く。
 const DRIVE_CLIENT_ID=window.WOODCARE_DRIVE_CLIENT_ID||''; // Google Cloud の OAuth クライアントID（ウェブ アプリケーション）
 const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file';
-const drive={token:null,fileId:null,name:'',parents:[],exp:0};
+const drive={token:null,fileId:null,name:'',parents:[],exp:0,driveId:null,hint:null};
 function driveState(){try{const s=new URLSearchParams(location.search).get('state');return s?JSON.parse(s):null;}catch(e){return null;}}
 function driveReady(){return !!(DRIVE_CLIENT_ID&&window.google&&google.accounts&&google.accounts.oauth2);}
 function driveToken(){
   if(drive.token&&Date.now()<drive.exp-60000)return Promise.resolve(drive.token);
   return new Promise((res,rej)=>{
     if(!driveReady())return rej(new Error('Googleログインの部品が読み込めていません（クライアントID未設定か、ネット未接続）'));
-    const tc=google.accounts.oauth2.initTokenClient({client_id:DRIVE_CLIENT_ID,scope:DRIVE_SCOPE,prompt:'',
+    const tc=google.accounts.oauth2.initTokenClient({client_id:DRIVE_CLIENT_ID,scope:DRIVE_SCOPE,prompt:'',hint:drive.hint||undefined,
       callback:r=>{if(r&&r.access_token){drive.token=r.access_token;drive.exp=Date.now()+(+r.expires_in||3600)*1000;res(drive.token);}else rej(new Error((r&&r.error)||'ログインできませんでした'));},
       error_callback:e=>rej(new Error(e&&e.type==='popup_closed'?'ログイン画面が閉じられました':'ログインできませんでした'))});
     tc.requestAccessToken();
@@ -741,23 +741,23 @@ async function driveFetch(url,opt){const t=await driveToken();const r=await fetc
 async function driveOpen(id){
   busy(true,'ドライブから読み込み中…');
   try{
-    const meta=await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=name,parents,mimeType`)).json();
+    const meta=await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=name,parents,mimeType,driveId&supportsAllDrives=true`)).json();
     if(meta.mimeType!=='application/pdf')throw new Error(`PDFではありません（${meta.mimeType}）`);
-    const bytes=new Uint8Array(await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).arrayBuffer());
-    drive.fileId=id;drive.name=meta.name;drive.parents=meta.parents||[];
+    const bytes=new Uint8Array(await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`)).arrayBuffer());
+    drive.fileId=id;drive.name=meta.name;drive.parents=meta.parents||[];drive.driveId=meta.driveId||null;
     await openFiles([new File([bytes],meta.name,{type:'application/pdf'})],false);
     $('#docname').textContent='ドライブ：'+meta.name;msg(`ドライブの「${meta.name}」を開きました`);
-  }catch(e){console.error(e);busy(false);await dialog({title:'ドライブから開けませんでした',body:`<p>${e.message||e}</p>`,cancel:null});}
+  }catch(e){console.error(e);busy(false);const is404=/404/.test(String(e.message||e));await dialog({title:'ドライブから開けませんでした',body:`<p>${e.message||e}</p>${is404?'<p class="muted">ログイン画面で選んだGoogleアカウントが、ファイルを開いたアカウント（仕事用）と違う可能性があります。ページを再読み込みして、仕事用アカウント（woodcare7.com）を選び直してください。</p>':''}`,cancel:null});}
   busy(false);
 }
 async function driveUpload(bytes,name,overwrite){
   const blob=new Blob([bytes],{type:'application/pdf'});
   if(overwrite&&drive.fileId){
-    await driveFetch(`https://www.googleapis.com/upload/drive/v3/files/${drive.fileId}?uploadType=media`,{method:'PATCH',headers:{'Content-Type':'application/pdf'},body:blob});
+    await driveFetch(`https://www.googleapis.com/upload/drive/v3/files/${drive.fileId}?uploadType=media&supportsAllDrives=true`,{method:'PATCH',headers:{'Content-Type':'application/pdf'},body:blob});
     return {name:drive.name,where:'元のファイルを上書きしました（ドライブの版履歴から前の状態に戻せます）'};
   }
   const make=parents=>{const fd=new FormData();fd.append('metadata',new Blob([JSON.stringify({name,mimeType:'application/pdf',parents})],{type:'application/json'}));fd.append('file',blob);
-    return driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name',{method:'POST',body:fd});};
+    return driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name&supportsAllDrives=true',{method:'POST',body:fd});};
   try{await make(drive.parents.length?drive.parents:undefined);return {name,where:drive.parents.length?'元のファイルと同じフォルダに保存しました':'マイドライブに保存しました'};}
   catch(e){if(!drive.parents.length)throw e;await make(undefined);return {name,where:'同じフォルダに置く権限がなかったため、マイドライブ直下に保存しました'};}
 }
@@ -823,6 +823,7 @@ const ds=driveState();
 if(ds&&ds.ids&&ds.ids.length){
   // Opened from Google Drive. The login popup must start from a click, so ask first.
   $('#empty').innerHTML=`<h2>Googleドライブのファイルを開きます</h2><p>Googleアカウントでのログイン許可を求める画面が出ます。ウッドケアの仕事用アカウントを選んでください。</p><div class="row" style="justify-content:center"><button id="btnDriveGo" class="primary">ドライブから開く</button></div>`;
+  if(ds.userId)drive.hint=String(ds.userId);
   const go=()=>driveOpen(ds.ids[0]);
   $('#btnDriveGo').onclick=go;
   if(ds.ids.length>1)msg(`${ds.ids.length}件選ばれていますが、最初の1件だけ開きます`);
