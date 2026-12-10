@@ -154,6 +154,12 @@ span#docname:empty{display:none}
 .stamp img{width:64px;height:64px;object-fit:contain;background:#fff;border-radius:4px}
 .stamp span{max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stamp button{position:absolute;right:-6px;top:-6px;width:18px;height:18px;padding:0;border-radius:50%;font-size:11px;line-height:1;min-height:0}
+#fields{position:absolute;left:0;top:0}
+.fld{position:absolute;box-sizing:border-box;background:rgba(47,111,237,.08);border:1px solid rgba(47,111,237,.35);border-radius:2px;color:#111;font-family:var(--font);padding:0 2px;margin:0;outline:none;resize:none;line-height:1.2}
+.fld:focus{background:rgba(255,250,200,.6);border-color:var(--sel)}
+.fld.chk{display:flex;align-items:center;justify-content:center;cursor:pointer;font-weight:700;line-height:1}
+.fld:disabled{opacity:.6}
+#overlay.cross .fld{pointer-events:none}
 #busy{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--ink);color:var(--ink-fg);padding:10px 16px;border-radius:8px;z-index:60;box-shadow:var(--shadow);font-size:13px}
 .togglebtn{display:none}
 
@@ -391,8 +397,9 @@ async function openFiles(files,append){
       for(let i=1;i<=pdf.numPages;i++){
         const p=await pdf.getPage(i);
         const vp=p.getViewport({scale:1,rotation:p.rotate});
-        state.pages.push({id:nextId++,src:si,idx:i-1,intrinsic:p.rotate,rot:0,w:vp.width,h:vp.height,items:[]});
+        state.pages.push({id:nextId++,src:si,idx:i-1,intrinsic:p.rotate,rot:0,w:vp.width,h:vp.height,items:[],fields:await loadFields(p,vp)});
       }
+      const nf=state.pages.reduce((a,pg)=>a+(pg.fields||[]).length,0);if(nf)setTimeout(()=>msg(`入力欄（フォーム）が${nf}件あります。欄をクリックして入力できます。保存時は文字として焼き込みます`),600);
       if(!state.docName)state.docName=f.name;
     }
     showDocName();
@@ -466,7 +473,7 @@ async function drawThumb(pg,c){
   const rs=rotSize(pg);const scale=220/rs.w;
   const vp=p.getViewport({scale,rotation:(pg.intrinsic+pg.rot)%360});
   c.width=vp.width;c.height=vp.height;c.style.width=vp.width/2+'px';
-  await p.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+  await p.render({canvasContext:c.getContext('2d'),viewport:vp,annotationMode:2}).promise;
   const s=document.createElement('canvas');s.width=c.width;s.height=c.height;s.getContext('2d').drawImage(c,0,0);thumbCache.set(key,s);
 }
 let renderTask=null;
@@ -485,7 +492,7 @@ async function showPage(i){
     const p=await state.sources[pg.src].pdf.getPage(pg.idx+1);
     const vp=p.getViewport({scale:z*dpr,rotation:(pg.intrinsic+pg.rot)%360});
     cv.width=vp.width;cv.height=vp.height;
-    renderTask=p.render({canvasContext:cv.getContext('2d'),viewport:vp});
+    renderTask=p.render({canvasContext:cv.getContext('2d'),viewport:vp,annotationMode:2});
     try{await renderTask.promise;}catch(e){} renderTask=null;
   }
   renderOverlay();
@@ -501,7 +508,7 @@ function renderOverlay(){
   const ov=$('#overlay'),z=state.zoom;const svg=$('#drawn');
   ov.querySelectorAll('.item,.selbox,.handle,.grip').forEach(e=>e.remove());svg.innerHTML='';
   $('#shapes').setAttribute('viewBox',`0 0 ${pg.w} ${pg.h}`);
-  renderTextBoxes();
+  renderTextBoxes();renderFields(pg,z);
   const ns='http://www.w3.org/2000/svg';
   for(const it of pg.items){
     if(it.type==='text'){
@@ -674,6 +681,7 @@ let drag=null;
 const ov=$('#overlay');
 ov.addEventListener('pointerdown',async ev=>{
   const pg=state.pages[state.cur];if(!pg||ev.button!==0)return;
+  if(ev.target.closest('.fld'))return; // フォーム欄そのものの操作はブラウザに任せる
   const [x,y]=localPoint(ev);const s=state.style;
   const t=state.tool;
   if(t==='select'){
@@ -896,6 +904,58 @@ async function drawItem(doc,page,vp,it){
   else if(it.type==='pen'){const pts=it.points.map(p=>vp.convertToPdfPoint(p[0],p[1]));if(pts.length===1)pts.push(pts[0]);
     for(let i=1;i<pts.length;i++)page.drawLine({start:{x:pts[i-1][0],y:pts[i-1][1]},end:{x:pts[i][0],y:pts[i][1]},thickness:it.width,color:hexToRgb(it.stroke),lineCap:LineCapStyle.Round});}
 }
+// ---------- フォーム欄（Acrobatで作った入力欄） ----------
+async function loadFields(p,vp){
+  let anns=[];try{anns=await p.getAnnotations({intent:'display'});}catch(e){return [];}
+  const out=[];
+  for(const a of anns){
+    if(a.subtype!=='Widget'||a.hidden||!a.rect)continue;
+    const r=vp.convertToViewportRectangle(a.rect);const x=Math.min(r[0],r[2]),y=Math.min(r[1],r[3]),w=Math.abs(r[2]-r[0]),h=Math.abs(r[3]-r[1]);
+    if(w<2||h<2)continue;
+    const da=(a.defaultAppearanceData&&a.defaultAppearanceData.fontSize)||0;
+    if(a.fieldType==='Tx'){out.push({id:nextId++,kind:'text',name:a.fieldName||'',x,y,w,h,value:(a.fieldValue==null?'':String(a.fieldValue)),multiline:!!a.multiLine,maxLen:a.maxLen||0,comb:!!a.comb,size:da,align:a.textAlignment||0,ro:!!a.readOnly});}
+    else if(a.fieldType==='Btn'){if(a.pushButton)continue;const ev=a.exportValue||a.buttonValue||'Yes';const on=a.fieldValue!=null&&String(a.fieldValue)===String(ev)&&String(a.fieldValue)!=='Off';
+      out.push({id:nextId++,kind:a.radioButton?'radio':'check',name:a.fieldName||'',x,y,w,h,exportValue:ev,checked:on,ro:!!a.readOnly});}
+    else if(a.fieldType==='Ch'){const opts=(a.options||[]).map(o=>o.displayValue||o.exportValue);const v=Array.isArray(a.fieldValue)?a.fieldValue[0]:a.fieldValue;
+      out.push({id:nextId++,kind:'choice',name:a.fieldName||'',x,y,w,h,value:v==null?'':String(v),options:opts,size:da,ro:!!a.readOnly});}
+  }
+  return out;
+}
+function fieldFont(f){return f.size>0?f.size:Math.max(6,Math.min(12,(f.multiline?12:f.h*0.65)));}
+function renderFields(pg,z){
+  let box=$('#fields');if(!box){box=document.createElement('div');box.id='fields';const sh=$('#shapes');ov.insertBefore(box,sh.nextSibling);}
+  box.innerHTML='';const fs=pg.fields||[];if(!fs.length)return;
+  for(const f of fs){
+    let el;const size=fieldFont(f);
+    if(f.kind==='text'||f.kind==='choice'){
+      if(f.kind==='choice'&&f.options&&f.options.length){el=document.createElement('select');el.innerHTML='<option value=""></option>'+f.options.map(o=>`<option${o===f.value?' selected':''}>${o}</option>`).join('');el.onchange=()=>{f.value=el.value;};}
+      else if(f.multiline){el=document.createElement('textarea');el.value=f.value;el.oninput=()=>{f.value=el.value;};}
+      else{el=document.createElement('input');el.type='text';el.value=f.value;if(f.maxLen)el.maxLength=f.maxLen;el.oninput=()=>{f.value=el.value;};}
+      el.style.fontSize=size*z+'px';el.style.textAlign=f.align===1?'center':f.align===2?'right':'left';if(f.comb&&f.maxLen)el.style.letterSpacing=`calc(${f.w*z/f.maxLen}px - 1ch)`;
+    }else{
+      el=document.createElement('div');el.className='chk'+(f.checked?' on':'');el.textContent=f.checked?'✓':'';el.style.fontSize=Math.min(f.w,f.h)*z*0.8+'px';
+      el.onclick=()=>{pushHistory();if(f.kind==='radio'){fs.filter(o=>o.kind==='radio'&&o.name===f.name).forEach(o=>o.checked=false);f.checked=true;}else f.checked=!f.checked;renderOverlay();};
+    }
+    el.classList.add('fld');el.title=f.name;if(f.ro)el.disabled=true;
+    el.style.cssText+=`;left:${f.x*z}px;top:${f.y*z}px;width:${f.w*z}px;height:${f.h*z}px`;
+    el.onfocus=()=>{el.dataset.v=f.value||'';};el.onblur=()=>{if((f.value||'')!==(el.dataset.v||'')){/* 変更を履歴に */const cur=JSON.stringify(f);const prev=el.dataset.v;f.value=prev;pushHistory();Object.assign(f,JSON.parse(cur));}};
+    box.appendChild(el);
+  }
+}
+// 保存時：欄の値を文字として描き、入力欄（Widget注釈）は取り除く（Acrobatの「平坦化」）
+async function burnFields(doc,page,vp,pg){
+  const fs=pg.fields||[];
+  if(!pg.blank){try{const {PDFName,PDFArray,PDFDict}=window.PDFLib;const annots=page.node.lookup(PDFName.of('Annots'));
+    if(annots instanceof PDFArray){const keep=[];for(let i=0;i<annots.size();i++){const ref=annots.get(i);const d=page.node.context.lookup(ref);if(d instanceof PDFDict&&d.get(PDFName.of('Subtype'))===PDFName.of('Widget'))continue;keep.push(ref);}
+      page.node.set(PDFName.of('Annots'),doc.context.obj(keep));}}catch(e){console.warn('annots',e);}}
+  for(const f of fs){
+    if(f.kind==='text'||f.kind==='choice'){const v=(f.value||'').trim();if(!v)continue;const size=fieldFont(f);
+      if(f.comb&&f.maxLen){const cw=f.w/f.maxLen;const chars=Array.from(v);for(let k=0;k<chars.length&&k<f.maxLen;k++){const png=await doc.embedPng(await textPng(chars[k],size,'#000000',false,null));const w=png.width/4,h=png.height/4;drawBoxImage(page,vp,png,f.x+cw*k+(cw-w)/2,f.y+(f.h-h)/2,w,h);}continue;}
+      const png=await doc.embedPng(await textPng(v,size,'#000000',false,f.multiline?f.w-4:null));const w=Math.min(png.width/4,f.w-2),h=png.height/4*(w/(png.width/4));
+      const x=f.align===1?f.x+(f.w-w)/2:f.align===2?f.x+f.w-2-w:f.x+2;const y=f.multiline?f.y+2:f.y+(f.h-h)/2;drawBoxImage(page,vp,png,x,y,w,h);}
+    else if(f.checked){const sz=Math.min(f.w,f.h)*0.8;const png=await doc.embedPng(await textPng('✓',sz,'#000000',true,null));const w=png.width/4,h=png.height/4;drawBoxImage(page,vp,png,f.x+(f.w-w)/2,f.y+(f.h-h)/2,w,h);}
+  }
+}
 async function buildPdf(indices){
   const out=await PDFDocument.create();
   for(const i of indices){
@@ -908,7 +968,7 @@ async function buildPdf(indices){
       const rvp=p.getViewport({scale:sc,rotation:pg.intrinsic});
       const c=document.createElement('canvas');c.width=Math.round(rvp.width);c.height=Math.round(rvp.height);
       const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
-      await p.render({canvasContext:g,viewport:rvp}).promise;
+      await p.render({canvasContext:g,viewport:rvp,annotationMode:2}).promise;
       for(const r of redacts){g.fillStyle=r.fill;g.fillRect(Math.floor(r.x*sc),Math.floor(r.y*sc),Math.ceil(r.w*sc),Math.ceil(r.h*sc));}
       const blob=await new Promise(res=>c.toBlob(res,'image/jpeg',.9));
       const img=await out.embedJpg(new Uint8Array(await blob.arrayBuffer()));
@@ -918,6 +978,7 @@ async function buildPdf(indices){
     else{const [cp]=await out.copyPages(state.sources[pg.src].lib,[pg.idx]);out.addPage(cp);page=cp;}
     if(!redacts.length||pg.blank)page.setRotation(degrees((pg.intrinsic+pg.rot)%360));
     if(!vp)vp=await baseViewport(pg);
+    await burnFields(out,page,vp,pg);
     for(const it of pg.items)await drawItem(out,page,vp,it);
   }
   // 回転は /Rotate 属性に頼らず、ページの中身そのものを回して焼き込む（Googleドライブ等どの閲覧ソフトでも横向きで出るように）
