@@ -166,6 +166,12 @@ span#docname:empty{display:none}
 .snip.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--panel))}
 .snip b{font-size:12px}
 .snip span{font-size:12px;color:var(--muted);white-space:pre-wrap}
+.dests{display:flex;flex-direction:column;gap:6px}
+.dest{display:flex;flex-direction:column;gap:2px;padding:8px 12px;border:2px solid var(--line);border-radius:8px;cursor:pointer}
+.dest.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--panel))}
+.dest input{position:absolute;opacity:0;pointer-events:none}
+.dest b{font-size:13px}
+.dest span{font-size:11px;color:var(--muted)}
 #busy{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--ink);color:var(--ink-fg);padding:10px 16px;border-radius:8px;z-index:60;box-shadow:var(--shadow);font-size:13px}
 .togglebtn{display:none}
 
@@ -1184,10 +1190,17 @@ async function saveAll(){
   if(!state.pages.length)return;
   document.activeElement&&document.activeElement.blur();
   const dv=!!drive.fileId;const canDrive=driveReady();
-  const ok=await dialog({title:'PDFを保存',body:`${(dv||canDrive)?`<label class="f">保存先<select id="dest" style="width:100%">${dv?'<option value="drive">Googleドライブに別名で保存（同じフォルダ）</option><option value="overwrite">Googleドライブの元のファイルを上書き</option>':''}<option value="pick">Googleドライブのフォルダを選んで保存</option><option value="local">このパソコンにダウンロード</option></select></label><div id="pickRow" class="row" hidden><button id="btnPick" type="button">フォルダを選ぶ…</button><span id="pickName" class="muted">${drive.target?drive.target.name:'未選択'}</span></div>`:''}<label class="f">ファイル名<input type="text" id="fn" value="${state.renamed?state.docName:baseName()+'_編集済み.pdf'}" style="width:100%"></label><p class="muted">全${state.pages.length}ページ。書き込みはPDFに焼き込まれます。${state.pages.some(p=>p.items.some(i=>i.type==='redact'))?'<br><b>墨消しのあるページは画像に変換され、覆った部分のデータは完全に削除されます。</b>':''}</p>`,ok:'保存',
-    onOpen:()=>{const d=$('#dest');if(!d)return;const upd=()=>{$('#fn').value=d.value==='overwrite'?(state.renamed?state.docName:drive.name):(state.renamed?state.docName:baseName()+'_編集済み.pdf');$('#fn').disabled=d.value==='overwrite';$('#pickRow').hidden=d.value!=='pick';};d.onchange=upd;upd();
+  const opts=[];
+  if(dv){opts.push(['overwrite','元のファイルを上書き保存','ドライブの同じファイルを更新します（版履歴から戻せます）']);opts.push(['drive','ドライブに別名で保存','元のファイルと同じフォルダに新しいファイルを作ります']);}
+  if(dv||canDrive)opts.push(['pick','ドライブのフォルダを選んで保存','共有ドライブなど、別の場所に保存します']);
+  opts.push(['local','このパソコンにダウンロード','']);
+  const destHtml=opts.length>1?`<div class="dests">${opts.map((o,i)=>`<label class="dest${i===0?' on':''}"><input type="radio" name="dest" value="${o[0]}"${i===0?' checked':''}><b>${o[1]}</b>${o[2]?`<span>${o[2]}</span>`:''}</label>`).join('')}</div><div id="pickRow" class="row" hidden><button id="btnPick" type="button">フォルダを選ぶ…</button><span id="pickName" class="muted">${drive.target?drive.target.name:'未選択'}</span></div>`:'';
+  const ok=await dialog({title:'PDFを保存',body:`${destHtml}<label class="f">ファイル名<input type="text" id="fn" value="${state.renamed?state.docName:baseName()+'_編集済み.pdf'}" style="width:100%"></label><p class="muted">全${state.pages.length}ページ。書き込みはPDFに焼き込まれます。${state.pages.some(p=>p.items.some(i=>i.type==='redact'))?'<br><b>墨消しのあるページは画像に変換され、覆った部分のデータは完全に削除されます。</b>':''}</p>`,ok:'保存',
+    onOpen:()=>{const rs=$$('input[name=dest]');if(!rs.length)return;const val=()=>document.querySelector('input[name=dest]:checked').value;
+      const upd=()=>{const v=val();$$('.dest').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked));$('#fn').value=v==='overwrite'?(state.renamed?state.docName:drive.name):(state.renamed?state.docName:baseName()+'_編集済み.pdf');$('#fn').disabled=v==='overwrite';$('#pickRow').hidden=v!=='pick';};
+      rs.forEach(r=>r.onchange=upd);upd();
       $('#btnPick').onclick=async()=>{try{const f=await pickFolder();if(f){drive.target=f;$('#pickName').textContent=f.name;}}catch(e){$('#pickName').textContent='フォルダ選択を開けませんでした：'+(e.message||e);}};}});
-  if(!ok)return;let mode=(dv||canDrive)?$('#dest').value:'local';
+  if(!ok)return;const dr=document.querySelector('input[name=dest]:checked');let mode=dr?dr.value:'local';
   if(mode==='pick'){if(!drive.target){msg('保存先フォルダが選ばれていません');return;}mode='drive';}else{drive.target=null;}
   const fname=($('#fn').value||'document.pdf').replace(/\.pdf$/i,'')+'.pdf';
   busy(true,'PDFを作成中…');
