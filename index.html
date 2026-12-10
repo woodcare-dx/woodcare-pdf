@@ -103,6 +103,7 @@ span#docname:empty{display:none}
 #overlay.cross .item{pointer-events:none}
 .selbox{position:absolute;border:1.5px solid var(--sel);pointer-events:none}
 .handle{position:absolute;width:10px;height:10px;background:#fff;border:1.5px solid var(--sel);border-radius:2px;pointer-events:all;cursor:nwse-resize}
+.grip{position:absolute;height:16px;padding:0 7px;background:var(--sel);color:#fff;border-radius:8px;font-size:10px;line-height:16px;pointer-events:all;cursor:move;user-select:none;white-space:nowrap;box-shadow:var(--shadow)}
 #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;color:var(--muted);text-align:center;padding:20px}
 #empty h2{margin:0;font-size:18px;color:var(--fg);text-wrap:balance}
 #empty p{margin:0;max-width:34em;line-height:1.6}
@@ -491,7 +492,7 @@ function fitWidth(){const pg=state.pages[state.cur];if(!pg)return;const w=$('#ca
 function renderOverlay(){
   const pg=state.pages[state.cur];if(!pg)return;
   const ov=$('#overlay'),z=state.zoom;const svg=$('#drawn');
-  ov.querySelectorAll('.item,.selbox,.handle').forEach(e=>e.remove());svg.innerHTML='';
+  ov.querySelectorAll('.item,.selbox,.handle,.grip').forEach(e=>e.remove());svg.innerHTML='';
   $('#shapes').setAttribute('viewBox',`0 0 ${pg.w} ${pg.h}`);
   renderTextBoxes();
   const ns='http://www.w3.org/2000/svg';
@@ -526,7 +527,9 @@ function renderOverlay(){
   // selection box
   const it=pg.items.find(x=>x.id===state.sel);
   if(it){const b=bbox(it);const sb=document.createElement('div');sb.className='selbox';sb.style.cssText=`left:${b.x*z-2}px;top:${b.y*z-2}px;width:${b.w*z+4}px;height:${b.h*z+4}px`;ov.appendChild(sb);
-    if(it.type!=='pen'){const h=document.createElement('div');h.className='handle';h.dataset.handle='se';h.style.cssText=`left:${(b.x+b.w)*z-4}px;top:${(b.y+b.h)*z-4}px`;ov.appendChild(h);}}
+    if(it.type!=='pen'){const h=document.createElement('div');h.className='handle';h.dataset.handle='se';h.style.cssText=`left:${(b.x+b.w)*z-4}px;top:${(b.y+b.h)*z-4}px`;ov.appendChild(h);}
+    // 文字枠は中をクリックするとカーソルが入るので、枠ごと動かすための「つまみ」を上に出す
+    if(it.type==='text'){const g=document.createElement('div');g.className='grip';g.dataset.grip='1';g.textContent='✥ 移動';g.title='ドラッグで枠ごと移動（Ctrl+矢印でも動かせます）';g.style.cssText=`left:${b.x*z-2}px;top:${Math.max(0,b.y*z-20)}px`;ov.appendChild(g);}}
   renderProps();
 }
 // ---------- text boxes (for 文字消去 / 墨消し) ----------
@@ -668,6 +671,8 @@ ov.addEventListener('pointerdown',async ev=>{
   const t=state.tool;
   if(t==='select'){
     const handle=ev.target.closest('.handle');
+    const grip=ev.target.closest('.grip');
+    if(grip){const it=pg.items.find(i=>i.id===state.sel);if(it){drag={mode:'move',it,sx:x,sy:y,o:JSON.parse(JSON.stringify(it)),moved:false};ov.setPointerCapture(ev.pointerId);ev.preventDefault();return;}}
     const el=ev.target.closest('[data-id]');
     if(handle){const it=pg.items.find(i=>i.id===state.sel);drag={mode:'resize',it,sx:x,sy:y,o:JSON.parse(JSON.stringify(it))};ov.setPointerCapture(ev.pointerId);ev.preventDefault();pushHistory();return;}
     if(el){
