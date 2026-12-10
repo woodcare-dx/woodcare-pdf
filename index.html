@@ -155,10 +155,10 @@ span#docname:empty{display:none}
 .stamp span{max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stamp button{position:absolute;right:-6px;top:-6px;width:18px;height:18px;padding:0;border-radius:50%;font-size:11px;line-height:1;min-height:0}
 #fields{position:absolute;left:0;top:0}
-.fld{position:absolute;box-sizing:border-box;background:rgba(47,111,237,.08);border:1px solid rgba(47,111,237,.35);border-radius:2px;color:#111;font-family:var(--font);padding:0 2px;margin:0;outline:none;resize:none;line-height:1.2}
-.fld:focus{background:rgba(255,250,200,.6);border-color:var(--sel)}
-.fld.chk{display:flex;align-items:center;justify-content:center;cursor:pointer;font-weight:700;line-height:1}
-.fld:disabled{opacity:.6}
+#fields .fld,#fields input.fld,#fields select.fld,#fields textarea.fld{position:absolute;box-sizing:border-box;background:rgba(47,111,237,.08);border:1px solid rgba(47,111,237,.35);border-radius:2px;color:#111;font-family:var(--font);padding:0 2px;margin:0;outline:none;resize:none;line-height:1.2;color-scheme:light;min-height:0;height:auto;box-shadow:none}
+#fields .fld:focus{background:rgba(255,250,200,.6);border-color:var(--sel)}
+#fields .fld.chk{display:flex;align-items:center;justify-content:center;cursor:pointer;font-weight:700;line-height:1}
+#fields .fld:disabled{opacity:.6}
 #overlay.cross .fld{pointer-events:none}
 #busy{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--ink);color:var(--ink-fg);padding:10px 16px;border-radius:8px;z-index:60;box-shadow:var(--shadow);font-size:13px}
 .togglebtn{display:none}
