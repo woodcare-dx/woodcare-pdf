@@ -90,6 +90,7 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--mu
 #textboxes rect{fill:transparent;stroke:none;pointer-events:all;cursor:pointer}
 #textboxes rect:hover{fill:rgba(47,111,237,.22);stroke:var(--sel);stroke-width:.6;vector-effect:non-scaling-stroke}
 #shapes .redact{stroke:#e4553f;stroke-dasharray:3 2;stroke-width:1;vector-effect:non-scaling-stroke}
+#cellhint rect{fill:rgba(47,111,237,.14);stroke:var(--sel);stroke-width:1.2;vector-effect:non-scaling-stroke;pointer-events:none}
 .item{position:absolute;margin:0}
 .item textarea{width:100%;height:100%;resize:none;border:1px dashed transparent;background:transparent;padding:0;margin:0;overflow:hidden;line-height:1.3;font-family:var(--font);border-radius:0;color:inherit;display:block}
 .item textarea:hover{border-color:rgba(47,111,237,.5)}
@@ -189,7 +190,7 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--mu
   <div id="canvasWrap">
     <div id="stage" hidden>
       <canvas id="pageCanvas"></canvas>
-      <div id="overlayBox"><div id="overlay"><svg id="shapes" xmlns="http://www.w3.org/2000/svg"><g id="textboxes"></g><g id="drawn"></g></svg></div></div>
+      <div id="overlayBox"><div id="overlay"><svg id="shapes" xmlns="http://www.w3.org/2000/svg"><g id="textboxes"></g><g id="cellhint"></g><g id="drawn"></g></svg></div></div>
     </div>
     <div id="empty">
       <h2>PDFを開くか、ここにドロップしてください</h2>
@@ -205,7 +206,7 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--mu
     <div id="pageInfo" class="box muted">—</div>
     <h3>使い方の目安</h3>
     <div class="box muted">
-      ・文字：ページをクリック→入力。選択してドラッグで移動。<br>
+      ・文字：ページをクリック→入力。表のマスの中をクリックすると、マスにぴったりの枠になります（スキャンPDFでも可）。選択してドラッグで移動。<br>
       ・印影：名前を入れると丸印（朱）を作ります。<br>
       ・文字消去／修正テープ：白で覆うだけです。下の文字データは残るので、個人情報の消去には使えません。消した跡は「文字」で打ち直せます。<br>
       ・墨消し：文字をクリックか範囲をドラッグ。保存時にそのページを画像に変換し、文字データごと削除します（そのページは文字検索・コピーができなくなります）。<br>
@@ -324,7 +325,7 @@ async function openFiles(files,append){
   if(!files.length)return;
   busy(true,'読み込み中…');
   try{
-    if(!append){state.sources=[];state.pages=[];state.cur=-1;state.history=[];state.docName='';state.sel=null;thumbCache.clear();$('#btnUndo').disabled=true;}
+    if(!append){state.sources=[];state.pages=[];state.cur=-1;state.history=[];state.docName='';state.sel=null;thumbCache.clear();lineCache.clear();$('#btnUndo').disabled=true;}
     for(const f of files){
       const bytes=new Uint8Array(await f.arrayBuffer());
       let pdf=null,password;
@@ -462,7 +463,7 @@ function renderOverlay(){
       const d=document.createElement('div');d.className='item'+(state.sel===it.id?' on':'');d.dataset.id=it.id;
       d.style.cssText=`left:${it.x*z}px;top:${it.y*z}px;width:${it.w*z}px;height:${it.h*z}px;color:${it.color}`;
       const ta=document.createElement('textarea');ta.value=it.text;ta.style.fontSize=it.size*z+'px';ta.style.fontWeight=it.bold?'700':'400';ta.spellcheck=false;ta.setAttribute('aria-label','文字');
-      ta.oninput=()=>{it.text=ta.value;ta.style.height='0';it.h=Math.max(it.size*1.3,ta.scrollHeight/z);ta.style.height=it.h*z+'px';d.style.height=it.h*z+'px';};
+      ta.oninput=()=>{it.text=ta.value;if(it.cell)return;ta.style.height='0';it.h=Math.max(it.size*1.3,ta.scrollHeight/z);ta.style.height=it.h*z+'px';d.style.height=it.h*z+'px';};
       ta.onfocus=()=>pushHistory();
       d.appendChild(ta);ov.appendChild(d);
     }else if(it.type==='image'){
@@ -518,6 +519,48 @@ async function renderTextBoxes(){
   const ns='http://www.w3.org/2000/svg';
   boxes.forEach((b,i)=>{const r=document.createElementNS(ns,'rect');r.setAttribute('x',b.x);r.setAttribute('y',b.y);r.setAttribute('width',b.w);r.setAttribute('height',b.h);r.dataset.tb=i;const t=document.createElementNS(ns,'title');t.textContent=b.str;r.appendChild(t);g.appendChild(r);});
   if(!boxes.length)msg('このページには選べる文字がありません（スキャン画像の可能性）。範囲をドラッグして指定してください。');
+}
+// ---------- 罫線（マス目）の検出 ----------
+// ページを画像にして、長い横線・縦線を拾う。PDFの線でもスキャン画像の線でも同じように効く。
+const lineCache=new Map();
+async function detectLines(pg){
+  if(pg.blank)return {h:[],v:[]};
+  if(lineCache.has(pg.id))return lineCache.get(pg.id);
+  const S=2,p=await state.sources[pg.src].pdf.getPage(pg.idx+1);
+  const vp=p.getViewport({scale:S,rotation:pg.intrinsic});
+  const c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+  const g=c.getContext('2d',{willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+  await p.render({canvasContext:g,viewport:vp}).promise;
+  const W=c.width,H=c.height,d=g.getImageData(0,0,W,H).data;
+  const dark=new Uint8Array(W*H);
+  for(let i=0,j=0;i<dark.length;i++,j+=4){dark[i]=(d[j]*299+d[j+1]*587+d[j+2]*114)/1000<200?1:0;}
+  const minH=Math.round(14*S),minV=Math.round(14*S);
+  const merge=(segs,key,a,b)=>{ // segs: raw runs {k,a,b}; cluster runs on adjacent lines with overlap
+    const out=[];
+    for(const r of segs){let hit=null;
+      for(let i=out.length-1;i>=0&&r[key]-out[i].kmax<=2;i--){const o=out[i];if(Math.min(r[b],o[b])-Math.max(r[a],o[a])>0.5*Math.min(r[b]-r[a],o[b]-o[a])){hit=o;break;}}
+      if(hit){hit.kmax=r[key];hit.ksum+=r[key];hit.n++;hit[a]=Math.min(hit[a],r[a]);hit[b]=Math.max(hit[b],r[b]);}
+      else out.push({[key]:r[key],kmax:r[key],ksum:r[key],n:1,[a]:r[a],[b]:r[b]});}
+    return out.map(o=>({[key]:(o.ksum/o.n)/S,[a]:o[a]/S,[b]:o[b]/S,thick:(o.kmax-o[key])/S+1/S}));
+  };
+  const rawH=[];for(let y=0;y<H;y++){let run=0;const row=y*W;for(let x=0;x<=W;x++){const on=x<W&&dark[row+x];if(on)run++;else{if(run>=minH)rawH.push({y,x1:x-run,x2:x});run=0;}}}
+  const rawV=[];for(let x=0;x<W;x++){let run=0;for(let y=0;y<=H;y++){const on=y<H&&dark[y*W+x];if(on)run++;else{if(run>=minV)rawV.push({x,y1:y-run,y2:y});run=0;}}}
+  const res={h:merge(rawH,'y','x1','x2'),v:merge(rawV,'x','y1','y2')};
+  lineCache.set(pg.id,res);return res;
+}
+function cellAt(lines,x,y){ // 点(x,y)を囲む最も近い上下左右の罫線からマスを求める（pt単位）
+  if(!lines)return null;const tol=2,maxSpan=400;
+  let top=null,bottom=null,left=null,right=null;
+  for(const h of lines.h){if(x<h.x1-tol||x>h.x2+tol)continue;if(h.y<=y&&(top===null||h.y>top.y))top=h;if(h.y>y&&(bottom===null||h.y<bottom.y))bottom=h;}
+  if(!top||!bottom||bottom.y-top.y>maxSpan||bottom.y-top.y<6)return null;
+  for(const v of lines.v){if(v.y1>top.y+tol+2||v.y2<bottom.y-tol-2)continue;if(v.x<=x&&(left===null||v.x>left.x))left=v;if(v.x>x&&(right===null||v.x<right.x))right=v;}
+  if(!left||!right||right.x-left.x>maxSpan||right.x-left.x<6)return null;
+  return {x:left.x+left.thick/2,y:top.y+top.thick/2,w:right.x-left.x-(left.thick+right.thick)/2,h:bottom.y-top.y-(top.thick+bottom.thick)/2};
+}
+let hintCell=null;
+function showCellHint(cell){
+  const g=$('#cellhint');g.innerHTML='';hintCell=cell;if(!cell)return;
+  const r=document.createElementNS('http://www.w3.org/2000/svg','rect');r.setAttribute('x',cell.x);r.setAttribute('y',cell.y);r.setAttribute('width',cell.w);r.setAttribute('height',cell.h);r.setAttribute('rx',1);g.appendChild(r);
 }
 function arrowHead(it){const a=Math.atan2(it.y2-it.y1,it.x2-it.x1),L=Math.max(8,it.width*4);
   return [[it.x2-L*Math.cos(a-.5),it.y2-L*Math.sin(a-.5)],[it.x2,it.y2],[it.x2-L*Math.cos(a+.5),it.y2-L*Math.sin(a+.5)]];}
@@ -593,8 +636,14 @@ ov.addEventListener('pointerdown',async ev=>{
     if(t==='erase'){msg('消したい文字の上をクリックしてください。範囲で消すには「修正テープ」を使います。');return;}
     pushHistory();const it={id:nextId++,type:'redact',x,y,w:0,h:0,fill:'#000000'};pg.items.push(it);drag={mode:'box',it,sx:x,sy:y};ov.setPointerCapture(ev.pointerId);return;
   }
-  if(t==='text'){pushHistory();const it={id:nextId++,type:'text',x,y,w:Math.min(180,pg.w-x),h:s.size*1.3,text:'',size:s.size,color:s.color,bold:s.bold};pg.items.push(it);state.sel=it.id;setTool('select');renderOverlay();const ta=ov.querySelector(`.item[data-id="${it.id}"] textarea`);if(ta)ta.focus();return;}
-  if(t==='date'){pushHistory();const txt=fmtReiwa(new Date());const it={id:nextId++,type:'text',x,y,w:Math.max(80,txt.length*s.size*1.05),h:s.size*1.3,text:txt,size:s.size,color:s.color,bold:s.bold};pg.items.push(it);state.sel=it.id;setTool('select');renderOverlay();return;}
+  if(t==='text'){pushHistory();const cell=cellAt(lineCache.get(pg.id)||await detectLines(pg),x,y);showCellHint(null);
+    let it;if(cell){const pad=Math.min(2,cell.h*0.1);const size=Math.max(6,Math.min(s.size,(cell.h-pad*2)/1.3));it={id:nextId++,type:'text',x:cell.x+pad,y:cell.y+pad,w:cell.w-pad*2,h:cell.h-pad*2,text:'',size,color:s.color,bold:s.bold,cell:true};}
+    else it={id:nextId++,type:'text',x,y,w:Math.min(180,pg.w-x),h:s.size*1.3,text:'',size:s.size,color:s.color,bold:s.bold};
+    pg.items.push(it);state.sel=it.id;setTool('select');renderOverlay();const ta=ov.querySelector(`.item[data-id="${it.id}"] textarea`);if(ta)ta.focus();if(cell)msg('マスに合わせて入力枠を置きました');return;}
+  if(t==='date'){pushHistory();const txt=fmtReiwa(new Date());const cell=cellAt(lineCache.get(pg.id)||await detectLines(pg),x,y);showCellHint(null);
+    let it;if(cell){const pad=Math.min(2,cell.h*0.1);const size=Math.max(6,Math.min(s.size,(cell.h-pad*2)/1.3,(cell.w-pad*2)/(txt.length*1.05)));it={id:nextId++,type:'text',x:cell.x+pad,y:cell.y+pad,w:cell.w-pad*2,h:cell.h-pad*2,text:txt,size,color:s.color,bold:s.bold,cell:true};}
+    else it={id:nextId++,type:'text',x,y,w:Math.max(80,txt.length*s.size*1.05),h:s.size*1.3,text:txt,size:s.size,color:s.color,bold:s.bold};
+    pg.items.push(it);state.sel=it.id;setTool('select');renderOverlay();return;}
   if(t==='hanko'){
     const ok=await dialog({title:'印影を作る',body:`<p>丸印に入れる文字（姓など、1〜4文字が見やすいです）</p><input type="text" id="hk" placeholder="例：伊藝" maxlength="6" style="width:100%"><div class="row"><label class="f">大きさ<select id="hs"><option value="24">8mm</option><option value="30" selected>10.5mm</option><option value="34">12mm</option><option value="43">15mm</option></select></label><label class="f">色<input type="color" id="hc" value="#c8321e"></label></div>`});
     if(!ok||!$('#hk').value.trim())return;
@@ -620,6 +669,13 @@ ov.addEventListener('pointermove',ev=>{
   else if(drag.mode==='line'){it.x2=x;it.y2=y;renderOverlay();}
   else if(drag.mode==='box'){it.x=Math.min(drag.sx,x);it.y=Math.min(drag.sy,y);it.w=Math.abs(x-drag.sx);it.h=Math.abs(y-drag.sy);renderOverlay();}
 });
+let hoverRaf=0;
+ov.addEventListener('pointermove',ev=>{
+  if(drag||(state.tool!=='text'&&state.tool!=='date'))return;
+  const pg=state.pages[state.cur];if(!pg)return;
+  if(hoverRaf)return;hoverRaf=requestAnimationFrame(()=>{hoverRaf=0;if(state.tool!=='text'&&state.tool!=='date')return;const lines=lineCache.get(pg.id);if(!lines){detectLines(pg).then(()=>{});return;}const [x,y]=localPoint(ev);showCellHint(cellAt(lines,x,y));});
+});
+ov.addEventListener('pointerleave',()=>showCellHint(null));
 ov.addEventListener('pointerup',ev=>{
   if(!drag)return;const d=drag;drag=null;const pg=state.pages[state.cur];
   if(d.mode==='move'){if(d.moved)pushHistoryBefore(d.o,d.it);}
@@ -631,6 +687,7 @@ ov.addEventListener('pointerup',ev=>{
 });
 function pushHistoryBefore(o,it){const k=state.pages[state.cur].items.indexOf(it);const cur=JSON.parse(JSON.stringify(it));Object.assign(it,o);pushHistory();Object.assign(it,cur);}
 function setTool(t){state.tool=t;$$('.tool[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===t));ov.classList.toggle('cross',t!=='select');state.sel=null;renderOverlay();
+  showCellHint(null);if(t==='text'||t==='date'){const pg=state.pages[state.cur];if(pg&&!lineCache.has(pg.id))detectLines(pg).then(()=>{});msg(t==='text'?'表のマスの中をクリックすると、マスに合わせて入力枠ができます':'日付を入れるマスをクリック');}
   if(t==='erase')msg('消したい文字をクリック');else if(t==='redact')msg('文字をクリック、または範囲をドラッグ（保存時にデータごと削除）');}
 $$('.tool[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
 document.addEventListener('keydown',e=>{
