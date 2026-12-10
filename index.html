@@ -147,6 +147,13 @@ span#docname:empty{display:none}
 .ocard:hover .acts{display:flex}
 .ocard .acts button{padding:2px 6px;font-size:12px;min-height:0}
 #org .count{font-size:12px;color:var(--muted)}
+.stamps{display:flex;flex-wrap:wrap;gap:8px}
+.stamp{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:2px solid var(--line);border-radius:8px;cursor:pointer;font-size:11px;width:92px}
+.stamp.on,.stamp:has(input:checked){border-color:var(--accent)}
+.stamp input{position:absolute;opacity:0;pointer-events:none}
+.stamp img{width:64px;height:64px;object-fit:contain;background:#fff;border-radius:4px}
+.stamp span{max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stamp button{position:absolute;right:-6px;top:-6px;width:18px;height:18px;padding:0;border-radius:50%;font-size:11px;line-height:1;min-height:0}
 #busy{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--ink);color:var(--ink-fg);padding:10px 16px;border-radius:8px;z-index:60;box-shadow:var(--shadow);font-size:13px}
 .togglebtn{display:none}
 
@@ -719,9 +726,24 @@ ov.addEventListener('pointerdown',async ev=>{
     else it={id:nextId++,type:'text',x,y,w:Math.max(80,txt.length*s.size*1.05),h:s.size*1.3,text:txt,size:s.size,color:s.color,bold:s.bold};
     pg.items.push(it);setTool('select');state.sel=it.id;renderOverlay();return;}
   if(t==='hanko'){
-    const ok=await dialog({title:'印影を作る',body:`<p>丸印に入れる文字（姓など、1〜4文字が見やすいです）</p><input type="text" id="hk" placeholder="例：伊藝" maxlength="6" style="width:100%"><div class="row"><label class="f">大きさ<select id="hs"><option value="24">8mm</option><option value="30" selected>10.5mm</option><option value="34">12mm</option><option value="43">15mm</option></select></label><label class="f">色<input type="color" id="hc" value="#c8321e"></label></div>`});
-    if(!ok||!$('#hk').value.trim())return;
-    pushHistory();const sz=+$('#hs').value;const src=hankoPng($('#hk').value.trim(),$('#hc').value);
+    const saved=loadStamps();
+    const savedHtml=saved.length?saved.map((st,i)=>`<label class="stamp"><input type="radio" name="sv" value="${i}"><img src="${st.src}" alt=""><span>${st.name}</span><button type="button" data-del="${i}" title="登録から外す">×</button></label>`).join(''):'<p class="muted">まだ登録がありません。「画像から登録」で、印影の写真やPNGを登録できます（背景が白でも自動で透明にします）。</p>';
+    const ok=await dialog({title:'印影',wide:true,body:`
+      <div class="row" style="gap:14px"><label><input type="radio" name="hkind" value="round" checked> 丸印（文字から）</label><label><input type="radio" name="hkind" value="square"> 角印（文字から）</label><label><input type="radio" name="hkind" value="saved"> 登録した印影</label></div>
+      <div id="hkRound"><p>丸印に入れる文字（姓など、1〜4文字が見やすいです）</p><input type="text" id="hk" placeholder="例：伊藝" maxlength="6" style="width:100%"><div class="row"><label class="f">大きさ<select id="hs"><option value="24">8mm</option><option value="30" selected>10.5mm</option><option value="34">12mm</option><option value="43">15mm</option></select></label><label class="f">色<input type="color" id="hc" value="#c8321e"></label></div></div>
+      <div id="hkSquare" hidden><p>角印に入れる文字（縦書き・右から左。例：合同会社ウッドケア之印）</p><input type="text" id="hk2" placeholder="例：合同会社ウッドケア之印" maxlength="16" style="width:100%" value="合同会社ウッドケア之印"><div class="row"><label class="f">大きさ<select id="hs2"><option value="51">18mm</option><option value="60" selected>21mm</option><option value="68">24mm</option></select></label><label class="f">色<input type="color" id="hc2" value="#c8321e"></label></div></div>
+      <div id="hkSaved" hidden><div class="stamps">${savedHtml}</div><div class="row"><button type="button" id="stAdd">画像から登録</button><label class="f">大きさ<select id="hs3"><option value="30">10.5mm</option><option value="43">15mm</option><option value="51">18mm</option><option value="60" selected>21mm</option><option value="68">24mm</option></select></label></div><p class="muted">登録した印影はこのパソコンのこのブラウザにだけ保存されます（サーバーには送りません）。</p></div>`,
+      onOpen:()=>{const sw=()=>{const v=document.querySelector('input[name=hkind]:checked').value;$('#hkRound').hidden=v!=='round';$('#hkSquare').hidden=v!=='square';$('#hkSaved').hidden=v!=='saved';};$$('input[name=hkind]').forEach(r=>r.onchange=sw);
+        $$('#hkSaved [data-del]').forEach(b=>b.onclick=e=>{e.preventDefault();const arr=loadStamps();arr.splice(+b.dataset.del,1);saveStamps(arr);b.closest('.stamp').remove();});
+        $$('#hkSaved .stamp').forEach(l=>l.onclick=()=>{$$('#hkSaved .stamp').forEach(x=>x.classList.remove('on'));l.classList.add('on');});
+        $('#stAdd').onclick=()=>{const inp=$('#imgIn');inp.value='';inp.onchange=async()=>{const f=inp.files[0];if(!f)return;const src=await stampFromImage(await fileToDataUrl(f));const name=prompt('この印影の名前（例：会社角印）',f.name.replace(/\.[^.]+$/,''))||'印影';const arr=loadStamps();arr.push({name,src});saveStamps(arr);
+          const i=arr.length-1;const l=document.createElement('label');l.className='stamp on';l.innerHTML=`<input type="radio" name="sv" value="${i}" checked><img src="${src}" alt=""><span>${name}</span>`;const box=$('#hkSaved .stamps');box.querySelector('p')?.remove();$$('#hkSaved .stamp').forEach(x=>x.classList.remove('on'));box.appendChild(l);};inp.click();};}});
+    if(!ok)return;
+    const kind=document.querySelector('input[name=hkind]:checked').value;let src,sz;
+    if(kind==='round'){if(!$('#hk').value.trim())return;sz=+$('#hs').value;src=hankoPng($('#hk').value.trim(),$('#hc').value);}
+    else if(kind==='square'){if(!$('#hk2').value.trim())return;sz=+$('#hs2').value;src=kakuinPng($('#hk2').value.trim(),$('#hc2').value);}
+    else{const r=document.querySelector('input[name=sv]:checked');if(!r){msg('登録した印影を選んでください');return;}src=loadStamps()[+r.value].src;sz=+$('#hs3').value;}
+    pushHistory();
     pg.items.push({id:nextId++,type:'image',x:x-sz/2,y:y-sz/2,w:sz,h:sz,src});state.sel=pg.items[pg.items.length-1].id;setTool('select');renderOverlay();return;}
   if(t==='image'){
     const inp=$('#imgIn');inp.value='';inp.onchange=async()=>{const f=inp.files[0];if(!f)return;const src=await fileToDataUrl(f);const im=await loadImg(src);pushHistory();const w=Math.min(200,pg.w-x),h=w*im.height/im.width;pg.items.push({id:nextId++,type:'image',x,y,w,h,src});state.sel=pg.items[pg.items.length-1].id;setTool('select');renderOverlay();};inp.click();return;}
@@ -800,6 +822,34 @@ function hankoPng(text,color){
   const colW=fs*1.05,rowH=fs*1.0;
   chars.forEach((ch,i)=>{const col=Math.floor(i/rows),row=i%rows;const cx=S/2+((cols-1)/2-col)*colW;const cy=S/2+(row-(rows-1)/2)*rowH;g.fillText(ch,cx,cy);});
   return c.toDataURL('image/png');
+}
+// 角印：正方形の枠に縦書き・右から左
+function kakuinPng(text,color){
+  const S=480,c=document.createElement('canvas');c.width=c.height=S;const g=c.getContext('2d');
+  const bw=S*.045;g.strokeStyle=color;g.lineWidth=bw;g.strokeRect(bw/2+4,bw/2+4,S-bw-8,S-bw-8);
+  const chars=Array.from(text);const n=chars.length;const cols=n<=3?1:n<=8?2:n<=12?3:4;const rows=Math.ceil(n/cols);
+  const inner=S-bw*2-24;const fs=Math.min(inner/rows,inner/cols)*0.98;
+  g.fillStyle=color;g.textAlign='center';g.textBaseline='middle';g.font=`700 ${fs}px "Noto Serif JP","Noto Sans JP",serif`;
+  const colW=inner/cols,rowH=inner/rows,x0=(S-inner)/2,y0=(S-inner)/2;
+  chars.forEach((ch,i)=>{const col=Math.floor(i/rows),row=i%rows;const cx=x0+inner-(col+0.5)*colW;const cy=y0+(row+0.5)*rowH;g.fillText(ch,cx,cy);});
+  return c.toDataURL('image/png');
+}
+// 登録印影（このブラウザだけに保存）
+const STAMP_KEY='woodcare-pdf-stamps';
+function loadStamps(){try{return JSON.parse(localStorage.getItem(STAMP_KEY)||'[]');}catch(e){return [];}}
+function saveStamps(a){try{localStorage.setItem(STAMP_KEY,JSON.stringify(a));}catch(e){msg('登録できませんでした（保存容量の上限）');}}
+// 写真・画像から印影を起こす：赤い部分だけを残して背景を透明にし、正方形に収める
+async function stampFromImage(dataUrl){
+  const im=await loadImg(dataUrl);const M=1200;const sc=Math.min(1,M/Math.max(im.width,im.height));
+  const c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);const g=c.getContext('2d');g.drawImage(im,0,0,c.width,c.height);
+  const d=g.getImageData(0,0,c.width,c.height);const px=d.data;let x0=c.width,y0=c.height,x1=0,y1=0;let anyRed=false;
+  for(let i=0;i<px.length;i+=4){const r=px[i],gg=px[i+1],b=px[i+2],a=px[i+3];const red=r-(gg+b)/2;if(a>0&&red>25)anyRed=true;}
+  for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){const i=(y*c.width+x)*4;const r=px[i],gg=px[i+1],b=px[i+2],a=px[i+3];
+    let k;if(anyRed){k=Math.max(0,Math.min(1,((r-(gg+b)/2)-25)/40));if(k>0){px[i]=200;px[i+1]=40;px[i+2]=30;}}else{k=Math.max(0,Math.min(1,(200-(r+gg+b)/3)/80));}
+    px[i+3]=Math.round(k*(a/255)*255);if(px[i+3]>30){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}}
+  if(x1<=x0||y1<=y0)return dataUrl;g.putImageData(d,0,0);
+  const w=x1-x0+1,h=y1-y0+1,s=Math.max(w,h)+16;const o=document.createElement('canvas');o.width=o.height=600;const og=o.getContext('2d');const k=600/s;
+  og.drawImage(c,x0,y0,w,h,(s-w)/2*k,(s-h)/2*k,w*k,h*k);return o.toDataURL('image/png');
 }
 function wrapLines(g,text,maxW){const out=[];for(const para of text.split('\n')){let line='';for(const ch of Array.from(para)){const t=line+ch;if(g.measureText(t).width>maxW&&line){out.push(line);line=ch;}else line=t;}out.push(line);}return out;}
 async function textPng(text,size,color,bold,w){ // render text to PNG bytes at 4x
