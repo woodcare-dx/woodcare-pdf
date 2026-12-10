@@ -217,6 +217,7 @@ span#docname:empty{display:none}
       <button id="btnRotR" title="右に90°回転">回転 ↷</button>
       <button id="btnDelPage">ページ削除</button>
       <button id="btnSaveSel" title="全ページを一覧で見ながら、削除・回転・並べ替え・抜き出しをする">ページを整理</button>
+      <button id="btnOcr" title="スキャン・FAXの画像PDFの文字を読み取り、検索・コピー・文字消去ができるようにする">文字認識(OCR)</button>
     </div>
     <div class="grp"><span class="glabel">表示</span>
       <button id="btnZoomOut">−</button>
@@ -979,6 +980,7 @@ async function buildPdf(indices){
     if(!redacts.length||pg.blank)page.setRotation(degrees((pg.intrinsic+pg.rot)%360));
     if(!vp)vp=await baseViewport(pg);
     await burnFields(out,page,vp,pg);
+    await burnOcr(out,page,vp,pg);
     for(const it of pg.items)await drawItem(out,page,vp,it);
   }
   // 回転は /Rotate 属性に頼らず、ページの中身そのものを回して焼き込む（Googleドライブ等どの閲覧ソフトでも横向きで出るように）
@@ -1194,6 +1196,67 @@ $('#btnOpen').onclick=()=>pick(false);$('#btnOpen2').onclick=()=>pick(false);$('
 $('#btnSample').onclick=makeSample;$('#btnBlank').onclick=addBlank;
 $('#btnSave').onclick=saveAll;$('#btnSaveSel').onclick=openOrganize;
 $('#btnUndo').onclick=undo;$('#btnUndo').disabled=true;
+// ---------- 文字認識（OCR）：Tesseract をブラウザ内で動かす。画像は外に送らない ----------
+let ocrWorker=null;
+function loadScript(src){return new Promise((res,rej)=>{if(document.querySelector(`script[src="${src}"]`))return res();const sc=document.createElement('script');sc.src=src;sc.onload=res;sc.onerror=()=>rej(new Error(src+' を読み込めませんでした'));document.head.appendChild(sc);});}
+async function getOcrWorker(onProgress){
+  if(ocrWorker)return ocrWorker;
+  await loadScript('vendor/tesseract.min.js');
+  const w=await Tesseract.createWorker('jpn+eng',1,{workerPath:'vendor/worker.min.js',corePath:'vendor',langPath:'lang',logger:m=>{if(onProgress)onProgress(m);}});
+  await w.setParameters({preserve_interword_spaces:'1'});
+  ocrWorker=w;return w;
+}
+async function ocrPage(pg,onProgress){
+  if(pg.blank)return [];
+  const p=await state.sources[pg.src].pdf.getPage(pg.idx+1);const sc=300/72;
+  const vp=p.getViewport({scale:sc,rotation:pg.intrinsic});
+  const c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+  await p.render({canvasContext:g,viewport:vp,annotationMode:2}).promise;
+  const w=await getOcrWorker(onProgress);
+  const {data}=await w.recognize(c);
+  const words=[];
+  for(const wd of data.words||[]){const t=(wd.text||'').trim();if(!t||wd.confidence<15)continue;const b=wd.bbox;const x=b.x0/sc,y=b.y0/sc,ww=(b.x1-b.x0)/sc,hh=(b.y1-b.y0)/sc;if(ww<1||hh<1)continue;words.push({x,y,w:ww,h:hh,str:t,conf:wd.confidence});}
+  return words;
+}
+async function runOcr(){
+  if(!state.pages.length)return;
+  const ok=await dialog({title:'文字認識（OCR）',body:`<p>スキャンやFAXの「画像だけのPDF」から文字を読み取ります。読み取った文字は、<b>文字消去・既存文字の編集</b>に使えるようになり、保存したPDFは<b>検索・コピー</b>ができるようになります（見た目は変わりません）。</p><p>処理はこのパソコンの中だけで行い、画像を外部に送ることはありません。初回だけ部品（約10MB）を読み込みます。</p><label><input type="radio" name="ocrR" value="cur" checked> このページだけ</label><br><label><input type="radio" name="ocrR" value="all"> 全ページ（${state.pages.length}ページ）</label><p class="muted">日本語の手書きや薄いFAXは読み取りが粗くなります。1ページ数秒〜十数秒かかります。</p>`,ok:'読み取り開始'});
+  if(!ok)return;
+  const all=document.querySelector('input[name=ocrR]:checked').value==='all';
+  const idx=all?state.pages.map((_,i)=>i):[state.cur];
+  let n=0;const total=idx.length;
+  try{
+    for(const i of idx){const pg=state.pages[i];n++;
+      busy(true,`文字認識中… ${n}/${total}ページ`);
+      const words=await ocrPage(pg,m=>{if(m.status==='recognizing text'&&m.progress!=null)busy(true,`文字認識中… ${n}/${total}ページ（${Math.round(m.progress*100)}%）`);else if(/loading|initializ/.test(m.status||''))busy(true,'部品を読み込み中…');});
+      pg.ocr=words;
+      // 文字消去・文字編集でも使えるように、ページの文字一覧に加える
+      const base=(await loadTextBoxes(pg)).filter(b=>!b.ocr);textCache.set(pg.id,base.concat(words.map(w=>({...w,ocr:true}))));lineTextCache.delete(pg.id);
+    }
+    busy(false);const cnt=idx.reduce((a,i)=>a+(state.pages[i].ocr||[]).length,0);
+    msg(`文字認識が終わりました：${cnt}語を読み取りました（保存すると検索できるPDFになります）`);renderOverlay();
+  }catch(e){console.error(e);busy(false);await dialog({title:'文字認識に失敗しました',body:`<p>${(e&&e.message)||e}</p><p class="muted">ネットワークに接続していない場合、初回の部品読み込みができません。</p>`,cancel:null});}
+}
+$('#btnOcr').onclick=runOcr;
+// 保存時：読み取った文字を「見えない文字」としてページに埋め込む（検索・コピー用）
+let jpFontBytes=null,fontkitLoaded=false;
+async function getJpFont(){
+  if(!jpFontBytes){const r=await fetch('fonts/ZenKakuGothicNew-Regular.ttf');if(!r.ok)throw new Error('日本語フォントを読み込めませんでした');jpFontBytes=new Uint8Array(await r.arrayBuffer());}
+  if(!fontkitLoaded){await loadScript('vendor/fontkit.umd.min.js');fontkitLoaded=true;}
+  return jpFontBytes;
+}
+async function burnOcr(doc,page,vp,pg){
+  const words=pg.ocr;if(!words||!words.length)return;
+  const red=pg.items.filter(x=>x.type==='redact'||x.type==='whiteout');
+  const hit=(w)=>red.some(r=>w.x<r.x+r.w&&w.x+w.w>r.x&&w.y<r.y+r.h&&w.y+w.h>r.y);
+  if(!doc._jpFont){const bytes=await getJpFont();doc.registerFontkit(window.fontkit);doc._jpFont=await doc.embedFont(bytes,{subset:true});}
+  const font=doc._jpFont;const {pushGraphicsState,popGraphicsState,setTextRenderingMode,TextRenderingMode}=window.PDFLib;
+  page.pushOperators(pushGraphicsState(),setTextRenderingMode(TextRenderingMode.Invisible));
+  for(const w of words){if(hit(w))continue;let size=Math.max(4,w.h*0.9);try{const tw=font.widthOfTextAtSize(w.str,size);if(tw>w.w*1.05)size=Math.max(3,size*w.w/tw);}catch(e){continue;}
+    const [px,py]=vp.convertToPdfPoint(w.x,w.y+w.h*0.85);
+    try{page.drawText(w.str,{x:px,y:py,size,font});}catch(e){/* フォントにない字は飛ばす */}}
+  page.pushOperators(popGraphicsState());
+}
 $('#btnRotL').onclick=()=>rotatePage(-90);$('#btnRotR').onclick=()=>rotatePage(90);$('#btnDelPage').onclick=deletePage;
 $('#btnZoomIn').onclick=()=>{state.zoom=Math.min(4,state.zoom*1.2);showPage(state.cur);};
 $('#btnZoomOut').onclick=()=>{state.zoom=Math.max(.2,state.zoom/1.2);showPage(state.cur);};
