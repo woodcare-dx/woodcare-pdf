@@ -115,7 +115,12 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--mu
 #status #msg{color:var(--fg)}
 
 #modal{position:fixed;inset:0;background:rgba(10,14,22,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
-#modal .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);width:min(440px,100%);padding:16px;display:flex;flex-direction:column;gap:12px}
+#modal .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);width:min(440px,100%);padding:16px;display:flex;flex-direction:column;gap:12px;max-height:92vh;overflow:auto}
+#modal .card.wide{width:min(720px,100%)}
+.pv{display:flex;gap:10px;overflow-x:auto;padding:10px;background:var(--panel2);border:1px solid var(--line);border-radius:8px}
+.pv figure{margin:0;text-align:center;font-size:11px;color:var(--muted);flex:0 0 auto}
+.pv img{display:block;height:170px;max-width:none;background:#fff;box-shadow:var(--shadow);margin-bottom:4px}
+.pv .more{align-self:center;font-size:12px;color:var(--muted);padding:0 8px}
 #modal h2{margin:0;font-size:15px}
 #modal .body{display:flex;flex-direction:column;gap:10px;line-height:1.5}
 #modal .btns{display:flex;gap:8px;justify-content:flex-end}
@@ -310,9 +315,9 @@ function snapshot(){return JSON.stringify({pages:state.pages,cur:state.cur});}
 function pushHistory(){state.history.push(snapshot());if(state.history.length>40)state.history.shift();$('#btnUndo').disabled=false;}
 function undo(){const s=state.history.pop();if(!s)return;const o=JSON.parse(s);state.pages=o.pages;state.cur=Math.min(o.cur,state.pages.length-1);state.sel=null;renderThumbs();showPage(state.cur);$('#btnUndo').disabled=!state.history.length;}
 
-function dialog({title,body,ok='OK',cancel='キャンセル',onOpen}){
+function dialog({title,body,ok='OK',cancel='キャンセル',onOpen,wide=false}){
   return new Promise(res=>{
-    const m=$('#modal');$('#mTitle').textContent=title;$('#mBody').innerHTML=body;$('#mOk').textContent=ok;$('#mCancel').textContent=cancel;$('#mCancel').hidden=cancel===null;
+    const m=$('#modal');m.querySelector('.card').classList.toggle('wide',wide);$('#mTitle').textContent=title;$('#mBody').innerHTML=body;$('#mOk').textContent=ok;$('#mCancel').textContent=cancel;$('#mCancel').hidden=cancel===null;
     m.hidden=false; if(onOpen)onOpen();
     const done=v=>{m.hidden=true;$('#mOk').onclick=null;$('#mCancel').onclick=null;res(v);};
     $('#mOk').onclick=()=>done(true);$('#mCancel').onclick=()=>done(false);
@@ -775,7 +780,32 @@ async function buildPdf(indices){
     if(!vp)vp=await baseViewport(pg);
     for(const it of pg.items)await drawItem(out,page,vp,it);
   }
+  // 回転は /Rotate 属性に頼らず、ページの中身そのものを回して焼き込む（Googleドライブ等どの閲覧ソフトでも横向きで出るように）
+  for(let k=0;k<out.getPageCount();k++){
+    const pgk=out.getPage(k);const tot=((pgk.getRotation().angle%360)+360)%360;if(!tot)continue;
+    const {width:W,height:H}=pgk.getSize();pgk.setRotation(degrees(0));
+    const emb=await out.embedPage(pgk);
+    const np=out.insertPage(k,(tot%180)?[H,W]:[W,H]);
+    if(tot===90)np.drawPage(emb,{x:0,y:W,rotate:degrees(-90)});
+    else if(tot===180)np.drawPage(emb,{x:W,y:H,rotate:degrees(180)});
+    else np.drawPage(emb,{x:H,y:0,rotate:degrees(90)});
+    out.removePage(k+1);
+  }
   return out.save();
+}
+// 保存されるPDFそのものを小さく描いて見せる（回転・書き込み・墨消しを焼き込んだ後の姿）
+async function previewHtml(bytes,max=10){
+  const doc=await pdfjs.getDocument({data:bytes.slice(0)}).promise;
+  const n=doc.numPages;let html='<div class="pv">';
+  for(let i=1;i<=Math.min(n,max);i++){
+    const pg=await doc.getPage(i);const vp0=pg.getViewport({scale:1});const sc=170/vp0.height;const vp=pg.getViewport({scale:sc*2});
+    const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+    await pg.render({canvasContext:g,viewport:vp}).promise;
+    html+=`<figure><img src="${c.toDataURL('image/jpeg',.8)}" alt="${i}ページ目"><figcaption>${i} / ${n}</figcaption></figure>`;
+  }
+  if(n>max)html+=`<div class="more">…ほか ${n-max} ページ</div>`;
+  try{doc.destroy();}catch(e){}
+  return html+'</div>';
 }
 function parseRange(s,n){const set=new Set();for(const part of s.split(/[,、\s]+/)){if(!part)continue;const m=part.match(/^(\d+)\s*[-〜~]\s*(\d+)$/);if(m){for(let k=+m[1];k<=+m[2];k++)if(k>=1&&k<=n)set.add(k-1);}else{const k=+part;if(k>=1&&k<=n)set.add(k-1);}}return [...set].sort((a,b)=>a-b);}
 // ---------- Google Drive 連携 ----------
@@ -859,8 +889,13 @@ async function saveAll(){
       $('#btnPick').onclick=async()=>{try{const f=await pickFolder();if(f){drive.target=f;$('#pickName').textContent=f.name;}}catch(e){$('#pickName').textContent='フォルダ選択を開けませんでした：'+(e.message||e);}};}});
   if(!ok)return;let mode=(dv||canDrive)?$('#dest').value:'local';
   if(mode==='pick'){if(!drive.target){msg('保存先フォルダが選ばれていません');return;}mode='drive';}else{drive.target=null;}
+  const fname=($('#fn').value||'document.pdf').replace(/\.pdf$/i,'')+'.pdf';
   busy(true,'PDFを作成中…');
-  try{const bytes=await buildPdf(state.pages.map((_,i)=>i));await deliver(bytes,($('#fn').value||'document.pdf').replace(/\.pdf$/i,'')+'.pdf',mode);}
+  try{const bytes=await buildPdf(state.pages.map((_,i)=>i));busy(false);
+    const where=mode==='overwrite'?'元のファイルを上書き':mode==='drive'?(drive.target?`ドライブの「${drive.target.name}」`:'ドライブの同じフォルダ'):'このパソコン';
+    const ok2=await dialog({title:'この内容で保存します',wide:true,body:`${await previewHtml(bytes)}<div class="kv" style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:12px"><span class="muted">保存先</span><span>${where}</span><span class="muted">ファイル名</span><span>${fname}</span><span class="muted">サイズ</span><span>${(bytes.length/1024).toFixed(0)} KB・${state.pages.length}ページ</span></div><p class="muted">上のプレビューは、実際に保存されるPDFをそのまま描いたものです。向きや書き込みがこのとおりでよければ「保存」を押してください。</p>`,ok:'保存',cancel:'戻る'});
+    if(!ok2){msg('保存を取りやめました');return;}
+    busy(true,'保存中…');await deliver(bytes,fname,mode);}
   catch(e){console.error(e);await dialog({title:'保存に失敗しました',body:`<p>${(e&&e.message)||e}</p>`,cancel:null});}
   busy(false);
 }
@@ -868,8 +903,11 @@ async function saveSel(){
   if(!state.pages.length)return;
   const ok=await dialog({title:'ページを抜き出して保存',body:`<p>抜き出すページを指定してください（例：1-3, 5）。1ページずつ別ファイルにしたい場合は、1ページずつ指定して繰り返してください。</p><input type="text" id="rg" value="${state.cur+1}" style="width:100%"><label class="f">ファイル名<input type="text" id="fn" value="${baseName()}_抜粋.pdf" style="width:100%"></label>`,ok:'保存'});
   if(!ok)return;const idx=parseRange($('#rg').value,state.pages.length);if(!idx.length){msg('ページ指定が読み取れませんでした');return;}
-  busy(true,'PDFを作成中…');
-  try{const bytes=await buildPdf(idx);await deliver(bytes,($('#fn').value||'extract.pdf').replace(/\.pdf$/i,'')+'.pdf',drive.fileId?'drive':'local');}
+  const fname=($('#fn').value||'extract.pdf').replace(/\.pdf$/i,'')+'.pdf';busy(true,'PDFを作成中…');
+  try{const bytes=await buildPdf(idx);busy(false);
+    const ok2=await dialog({title:'この内容で保存します',wide:true,body:`${await previewHtml(bytes)}<p class="muted">${idx.length}ページ・${(bytes.length/1024).toFixed(0)} KB・${fname}</p>`,ok:'保存',cancel:'戻る'});
+    if(!ok2){msg('保存を取りやめました');return;}
+    busy(true,'保存中…');await deliver(bytes,fname,drive.fileId?'drive':'local');}
   catch(e){console.error(e);await dialog({title:'保存に失敗しました',body:`<p>${(e&&e.message)||e}</p>`,cancel:null});}
   busy(false);
 }
