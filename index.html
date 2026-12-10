@@ -57,7 +57,11 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--mu
 #topbar button:hover{background:rgba(255,255,255,.1)}
 #topbar button.accent{background:var(--accent);border-color:var(--accent)}
 #topbar .sp{flex:1}
-#docname{font-size:12px;opacity:.85;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#docname{font-size:15px;font-weight:600;max-width:min(46vw,520px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 8px;border-radius:6px;border:1px solid transparent;cursor:text;display:flex;align-items:center;gap:6px}
+#docname:hover{border-color:rgba(255,255,255,.35);background:rgba(255,255,255,.12)}
+#docname .src{font-size:11px;font-weight:400;color:var(--muted)}
+span#docname:empty{display:none}
+#docname input{font-size:15px;font-weight:600;width:min(46vw,520px);padding:2px 6px}
 
 #toolbar{grid-area:tools;display:flex;align-items:center;gap:4px;padding-block:5px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
 #toolbar .grp{display:flex;gap:3px;align-items:center;padding-right:8px;margin-right:4px;border-right:1px solid var(--line)}
@@ -160,11 +164,11 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--mu
 <div id="app">
   <div id="topbar">
     <span class="brand"><img src="favicon.png" alt="" style="width:20px;height:20px;border-radius:5px">ウッドケアPDF</span>
+    <span id="docname" title="クリックしてファイル名を変更"></span>
     <button id="btnOpen" title="PDFを開く（複数可）">開く</button>
     <button id="btnAdd" title="開いているPDFの後ろに追加する">追加して結合</button>
     <button id="btnBlank">白紙ページ追加</button>
     <span class="sp"></span>
-    <span id="docname"></span>
     <button class="togglebtn" id="btnPages">ページ一覧</button>
     <button class="togglebtn" id="btnProps">設定</button>
     <button id="btnSave" class="accent">保存</button>
@@ -383,7 +387,7 @@ async function openFiles(files,append){
       }
       if(!state.docName)state.docName=f.name;
     }
-    $('#docname').textContent=state.docName+(state.sources.length>1?` ほか${state.sources.length-1}件`:'');
+    showDocName();
     if(state.cur<0&&state.pages.length)state.cur=0;
     $('#stage').hidden=!state.pages.length;$('#empty').hidden=!!state.pages.length;
     renderThumbs();
@@ -898,7 +902,7 @@ async function driveOpen(id){
     const bytes=new Uint8Array(await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`)).arrayBuffer());
     drive.fileId=id;drive.name=meta.name;drive.parents=meta.parents||[];drive.driveId=meta.driveId||null;
     await openFiles([new File([bytes],meta.name,{type:'application/pdf'})],false);
-    $('#docname').textContent='ドライブ：'+meta.name;msg(`ドライブの「${meta.name}」を開きました`);
+    state.renamed=false;showDocName();msg(`ドライブの「${meta.name}」を開きました`);
   }catch(e){console.error(e);busy(false);if(e&&e.popupBlocked)throw e;const is404=/404/.test(String(e.message||e));await dialog({title:'ドライブから開けませんでした',body:`<p>${e.message||e}</p>${is404?'<p class="muted">ログイン画面で選んだGoogleアカウントが、ファイルを開いたアカウント（仕事用）と違う可能性があります。ページを再読み込みして、仕事用アカウント（woodcare7.com）を選び直してください。</p>':''}`,cancel:null});}
   busy(false);
 }
@@ -922,7 +926,8 @@ async function driveUpload(bytes,name,overwrite){
   const blob=new Blob([bytes],{type:'application/pdf'});
   if(overwrite&&drive.fileId){
     await driveFetch(`https://www.googleapis.com/upload/drive/v3/files/${drive.fileId}?uploadType=media&supportsAllDrives=true`,{method:'PATCH',headers:{'Content-Type':'application/pdf'},body:blob});
-    return {name:drive.name,where:'元のファイルを上書きしました（ドライブの版履歴から前の状態に戻せます）'};
+    let renamed='';if(name&&name!==drive.name){await driveFetch(`https://www.googleapis.com/drive/v3/files/${drive.fileId}?supportsAllDrives=true`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});drive.name=name;renamed='・名前も変更しました';}
+    return {name:drive.name,where:'元のファイルを上書きしました'+renamed+'（ドライブの版履歴から前の状態に戻せます）'};
   }
   const make=parents=>{const fd=new FormData();fd.append('metadata',new Blob([JSON.stringify({name,mimeType:'application/pdf',parents})],{type:'application/json'}));fd.append('file',blob);
     return driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name&supportsAllDrives=true',{method:'POST',body:fd});};
@@ -942,12 +947,24 @@ async function deliver(bytes,name,mode){
   msg(`保存しました：${name}（${(bytes.length/1024).toFixed(0)} KB）`);
 }
 function baseName(){return (state.docName||'document').replace(/\.pdf$/i,'');}
+// 左上のファイル名表示。クリックでその場で書き換えられる
+function showDocName(){
+  const d=$('#docname');if(!state.docName){d.textContent='';return;}
+  d.innerHTML=`${drive.fileId?'<span class="src">ドライブ</span>':''}<span class="nm"></span>${state.sources.length>1?`<span class="src">ほか${state.sources.length-1}件を結合</span>`:''}<span class="src">✎</span>`;
+  d.querySelector('.nm').textContent=state.docName;
+  d.onclick=()=>{
+    const inp=document.createElement('input');inp.type='text';inp.value=baseName();d.replaceWith(inp);inp.id='docname';inp.focus();inp.select();
+    let closed=false;const done=ok=>{if(closed)return;closed=true;const nm=inp.value.trim().replace(/[\\/:*?"<>|]/g,'').replace(/\.pdf$/i,'');if(ok&&nm&&nm!==baseName()){state.docName=nm+'.pdf';state.renamed=true;msg(`ファイル名を「${nm}.pdf」にしました。保存するとこの名前になります`);}
+      const sp=document.createElement('span');sp.id='docname';sp.title='クリックしてファイル名を変更';inp.replaceWith(sp);showDocName();};
+    inp.onkeydown=e=>{if(e.key==='Enter')done(true);if(e.key==='Escape')done(false);};inp.onblur=()=>done(true);
+  };
+}
 async function saveAll(){
   if(!state.pages.length)return;
   document.activeElement&&document.activeElement.blur();
   const dv=!!drive.fileId;const canDrive=driveReady();
-  const ok=await dialog({title:'PDFを保存',body:`${(dv||canDrive)?`<label class="f">保存先<select id="dest" style="width:100%">${dv?'<option value="drive">Googleドライブに別名で保存（同じフォルダ）</option><option value="overwrite">Googleドライブの元のファイルを上書き</option>':''}<option value="pick">Googleドライブのフォルダを選んで保存</option><option value="local">このパソコンにダウンロード</option></select></label><div id="pickRow" class="row" hidden><button id="btnPick" type="button">フォルダを選ぶ…</button><span id="pickName" class="muted">${drive.target?drive.target.name:'未選択'}</span></div>`:''}<label class="f">ファイル名<input type="text" id="fn" value="${baseName()}_編集済み.pdf" style="width:100%"></label><p class="muted">全${state.pages.length}ページ。書き込みはPDFに焼き込まれます。${state.pages.some(p=>p.items.some(i=>i.type==='redact'))?'<br><b>墨消しのあるページは画像に変換され、覆った部分のデータは完全に削除されます。</b>':''}</p>`,ok:'保存',
-    onOpen:()=>{const d=$('#dest');if(!d)return;const upd=()=>{$('#fn').value=d.value==='overwrite'?drive.name:baseName()+'_編集済み.pdf';$('#fn').disabled=d.value==='overwrite';$('#pickRow').hidden=d.value!=='pick';};d.onchange=upd;upd();
+  const ok=await dialog({title:'PDFを保存',body:`${(dv||canDrive)?`<label class="f">保存先<select id="dest" style="width:100%">${dv?'<option value="drive">Googleドライブに別名で保存（同じフォルダ）</option><option value="overwrite">Googleドライブの元のファイルを上書き</option>':''}<option value="pick">Googleドライブのフォルダを選んで保存</option><option value="local">このパソコンにダウンロード</option></select></label><div id="pickRow" class="row" hidden><button id="btnPick" type="button">フォルダを選ぶ…</button><span id="pickName" class="muted">${drive.target?drive.target.name:'未選択'}</span></div>`:''}<label class="f">ファイル名<input type="text" id="fn" value="${state.renamed?state.docName:baseName()+'_編集済み.pdf'}" style="width:100%"></label><p class="muted">全${state.pages.length}ページ。書き込みはPDFに焼き込まれます。${state.pages.some(p=>p.items.some(i=>i.type==='redact'))?'<br><b>墨消しのあるページは画像に変換され、覆った部分のデータは完全に削除されます。</b>':''}</p>`,ok:'保存',
+    onOpen:()=>{const d=$('#dest');if(!d)return;const upd=()=>{$('#fn').value=d.value==='overwrite'?(state.renamed?state.docName:drive.name):(state.renamed?state.docName:baseName()+'_編集済み.pdf');$('#fn').disabled=d.value==='overwrite';$('#pickRow').hidden=d.value!=='pick';};d.onchange=upd;upd();
       $('#btnPick').onclick=async()=>{try{const f=await pickFolder();if(f){drive.target=f;$('#pickName').textContent=f.name;}}catch(e){$('#pickName').textContent='フォルダ選択を開けませんでした：'+(e.message||e);}};}});
   if(!ok)return;let mode=(dv||canDrive)?$('#dest').value:'local';
   if(mode==='pick'){if(!drive.target){msg('保存先フォルダが選ばれていません');return;}mode='drive';}else{drive.target=null;}
