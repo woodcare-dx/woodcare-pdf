@@ -103,6 +103,7 @@ span#docname:empty{display:none}
 #overlay.cross .item{pointer-events:none}
 .selbox{position:absolute;border:1.5px solid var(--sel);pointer-events:none}
 .handle{position:absolute;width:10px;height:10px;background:#fff;border:1.5px solid var(--sel);border-radius:2px;pointer-events:all;cursor:nwse-resize}
+.grip.trash{background:#b3261e}
 .grip{position:absolute;height:16px;padding:0 7px;background:var(--sel);color:#fff;border-radius:8px;font-size:10px;line-height:16px;pointer-events:all;cursor:move;user-select:none;white-space:nowrap;box-shadow:var(--shadow)}
 #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;color:var(--muted);text-align:center;padding:20px}
 #empty h2{margin:0;font-size:18px;color:var(--fg);text-wrap:balance}
@@ -190,6 +191,7 @@ span#docname:empty{display:none}
     <span class="sp"></span>
     <button class="togglebtn" id="btnPages">ページ一覧</button>
     <button class="togglebtn" id="btnProps">設定</button>
+    <a id="btnHelp" href="help/" target="_blank" rel="noopener" title="操作説明書を別タブで開く" style="text-decoration:none"><button type="button">？ 説明書</button></a>
     <button id="btnSave" class="accent">保存</button>
   </div>
 
@@ -216,6 +218,7 @@ span#docname:empty{display:none}
     <div class="grp"><span class="glabel">消す</span>
       <button class="tool" data-tool="erase" title="文字をクリックすると、その文字にぴったりの修正テープを貼ります"><svg viewBox="0 0 24 24"><path d="M4 16l9-9 5 5-9 9H4z"/><path d="M13 7l3-3 5 5-3 3"/><path d="M4 21h16"/></svg>文字消去</button>
       <button class="tool" data-tool="whiteout" title="範囲をドラッグして白で覆います"><svg viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="6" rx="1"/><path d="M4 19h16"/></svg>修正テープ</button>
+      <button class="tool" id="btnClearAll" title="このページ（または全ページ）の書き込みをまとめて削除"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>ゴミ箱</button>
       <button class="tool" data-tool="redact" title="文字をクリックまたは範囲をドラッグ。保存時にページを画像化してデータごと削除します"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 5l16 14M20 5L4 19"/></svg>墨消し</button>
     </div>
     <div class="grp"><span class="glabel">ページ</span>
@@ -550,7 +553,8 @@ function renderOverlay(){
   if(it){const b=bbox(it);const sb=document.createElement('div');sb.className='selbox';sb.style.cssText=`left:${b.x*z-2}px;top:${b.y*z-2}px;width:${b.w*z+4}px;height:${b.h*z+4}px`;ov.appendChild(sb);
     if(it.type!=='pen'){const h=document.createElement('div');h.className='handle';h.dataset.handle='se';h.style.cssText=`left:${(b.x+b.w)*z-4}px;top:${(b.y+b.h)*z-4}px`;ov.appendChild(h);}
     // 文字枠は中をクリックするとカーソルが入るので、枠ごと動かすための「つまみ」を上に出す
-    if(it.type==='text'){const g=document.createElement('div');g.className='grip';g.dataset.grip='1';g.textContent='✥ 移動';g.title='ドラッグで枠ごと移動（Ctrl+矢印でも動かせます）';g.style.cssText=`left:${b.x*z-2}px;top:${Math.max(0,b.y*z-20)}px`;ov.appendChild(g);}}
+    if(it.type==='text'){const g=document.createElement('div');g.className='grip';g.dataset.grip='1';g.textContent='✥ 移動';g.title='ドラッグで枠ごと移動（Ctrl+矢印でも動かせます）';g.style.cssText=`left:${b.x*z-2}px;top:${Math.max(0,b.y*z-20)}px`;ov.appendChild(g);}
+    const tr=document.createElement('div');tr.className='grip trash';tr.textContent='🗑 削除';tr.title='この書き込みを削除（Deleteキーでも可）';tr.style.cssText=`left:${(it.type==='text'?b.x*z+58:b.x*z-2)}px;top:${Math.max(0,b.y*z-20)}px`;tr.onpointerdown=e=>{e.stopPropagation();e.preventDefault();deleteSel();};ov.appendChild(tr);}
   renderProps();
 }
 // ---------- text boxes (for 文字消去 / 墨消し) ----------
@@ -822,7 +826,11 @@ $$('.tool[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
 document.addEventListener('keydown',e=>{
   if(e.target.tagName==='TEXTAREA'||e.target.tagName==='INPUT')return;
   if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();undo();return;}
-  if(e.key==='Delete'||e.key==='Backspace'){deleteSel();return;}
+  if(e.key==='Backspace'){ // 文字枠が選ばれているだけなら、枠を消さずに末尾の1文字を消す（Deleteキーは枠ごと削除）
+    const pg0=state.pages[state.cur];const it0=pg0&&pg0.items.find(x=>x.id===state.sel);
+    if(it0&&it0.type==='text'){const ta=ov.querySelector(`.item[data-id="${it0.id}"] textarea`);if(ta){e.preventDefault();ta.focus();const n=ta.value.length;if(n){ta.value=ta.value.slice(0,n-1);ta.setSelectionRange(n-1,n-1);ta.dispatchEvent(new Event('input'));}return;}}
+    deleteSel();return;}
+  if(e.key==='Delete'){deleteSel();return;}
   if(e.key==='Escape'){setTool('select');return;}
   const pg=state.pages[state.cur];const it=pg&&pg.items.find(x=>x.id===state.sel);
   if(it&&e.key.startsWith('Arrow')){
@@ -1289,6 +1297,12 @@ async function runOcr(){
   }catch(e){console.error(e);busy(false);await dialog({title:'文字認識に失敗しました',body:`<p>${(e&&e.message)||e}</p><p class="muted">ネットワークに接続していない場合、初回の部品読み込みができません。</p>`,cancel:null});}
 }
 $('#btnOcr').onclick=runOcr;
+$('#btnClearAll').onclick=async()=>{const pg=state.pages[state.cur];if(!pg)return;
+  const n1=pg.items.length,nAll=state.pages.reduce((a,p)=>a+p.items.length,0);
+  if(!nAll){msg('書き込みはありません');return;}
+  const ok=await dialog({title:'書き込みをまとめて削除',body:`<p>このツールで加えた書き込み（文字・印影・マーク・修正テープなど）を削除します。元のPDFの内容は消えません。</p><label><input type="radio" name="clr" value="cur" checked> このページだけ（${n1}件）</label><br><label><input type="radio" name="clr" value="all"> 全ページ（${nAll}件）</label><p class="muted">「元に戻す」で戻せます。</p>`,ok:'削除'});
+  if(!ok)return;pushHistory();const all=document.querySelector('input[name=clr]:checked').value==='all';
+  (all?state.pages:[pg]).forEach(p=>{p.items=[];});state.sel=null;renderOverlay();renderThumbs();msg(all?'全ページの書き込みを削除しました':'このページの書き込みを削除しました');};
 // 保存時：読み取った文字を「見えない文字」としてページに埋め込む（検索・コピー用）
 let jpFontBytes=null,fontkitLoaded=false;
 async function getJpFont(){
