@@ -957,7 +957,7 @@ if(ds&&ds.ids&&ds.ids.length){
   (async()=>{
     for(let i=0;i<40&&!driveReady();i++)await new Promise(r=>setTimeout(r,150));
     let e=null;try{await go();}catch(x){e=x;}
-    if(!state.pages.length){$('#empty h2').textContent='Googleドライブのファイルを開きます';$('#driveNote').textContent=e&&e.popupBlocked?'ログイン許可の画面がブラウザに止められました。ボタンを押すと開きます（仕事用アカウントを選んでください）。':'ボタンを押して開いてください。';$('#btnDriveGo').hidden=false;}
+    if(!state.pages.length){$('#empty h2').textContent='Googleドライブのファイルを開きます';$('#driveNote').innerHTML=e&&e.popupBlocked?'ログイン許可の画面がブラウザに止められました。ボタンを押すと開きます（仕事用アカウントを選んでください）。<br><small>次回から自動で開くには：アドレスバー右端の「ポップアップがブロックされました」のアイコンをクリック →「…常に許可する」を選んで「完了」。以後はこの画面を経ずに開きます。</small>':'ボタンを押して開いてください。';$('#btnDriveGo').hidden=false;}
   })();
 }else{
   makeSample();
