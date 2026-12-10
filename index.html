@@ -6,7 +6,8 @@
 <meta name="robots" content="noindex">
 <style>[hidden]{display:none!important}img{max-width:100%}</style>
 <!-- ▼ Google Cloud で作成した OAuth クライアントID（ウェブ アプリケーション）をここに貼る -->
-<script>window.WOODCARE_DRIVE_CLIENT_ID='223900592478-sjemf5mspegnjkrtsscnvb895u2nc104.apps.googleusercontent.com';</script>
+<script>window.WOODCARE_DRIVE_CLIENT_ID='223900592478-sjemf5mspegnjkrtsscnvb895u2nc104.apps.googleusercontent.com';window.WOODCARE_PICKER_KEY='AIzaSyB9KnfbKhb4meJdKwPs044fV3nsUFWacTQ';window.WOODCARE_APP_ID='223900592478';</script>
+<script src="https://apis.google.com/js/api.js" async defer></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -724,7 +725,8 @@ function parseRange(s,n){const set=new Set();for(const part of s.split(/[,、\s]
 // ドライブの「アプリで開く」は ?state={"ids":[...],"action":"open"} を付けてこのページを開く。
 const DRIVE_CLIENT_ID=window.WOODCARE_DRIVE_CLIENT_ID||''; // Google Cloud の OAuth クライアントID（ウェブ アプリケーション）
 const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file';
-const drive={token:null,fileId:null,name:'',parents:[],exp:0,driveId:null,hint:null};
+const PICKER_KEY=window.WOODCARE_PICKER_KEY||'';const APP_ID=window.WOODCARE_APP_ID||'';
+const drive={token:null,fileId:null,name:'',parents:[],exp:0,driveId:null,hint:null,target:null};
 function driveState(){try{const s=new URLSearchParams(location.search).get('state');return s?JSON.parse(s):null;}catch(e){return null;}}
 function driveReady(){return !!(DRIVE_CLIENT_ID&&window.google&&google.accounts&&google.accounts.oauth2);}
 function driveToken(){
@@ -751,6 +753,22 @@ async function driveOpen(id){
   }catch(e){console.error(e);busy(false);const is404=/404/.test(String(e.message||e));await dialog({title:'ドライブから開けませんでした',body:`<p>${e.message||e}</p>${is404?'<p class="muted">ログイン画面で選んだGoogleアカウントが、ファイルを開いたアカウント（仕事用）と違う可能性があります。ページを再読み込みして、仕事用アカウント（woodcare7.com）を選び直してください。</p>':''}`,cancel:null});}
   busy(false);
 }
+// フォルダ選択（Google Picker）。選んだフォルダは drive.file 権限の範囲に入るので、そこへ保存できる
+function pickerReady(){return !!(PICKER_KEY&&window.gapi);}
+function pickFolder(){
+  return new Promise(async(res,rej)=>{
+    try{
+      const token=await driveToken();
+      await new Promise((ok,ng)=>gapi.load('picker',{callback:ok,onerror:ng}));
+      const view=new google.picker.DocsView(google.picker.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes('application/vnd.google-apps.folder');
+      const shared=new google.picker.DocsView(google.picker.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes('application/vnd.google-apps.folder').setEnableDrives(true);
+      const picker=new google.picker.PickerBuilder().setOAuthToken(token).setDeveloperKey(PICKER_KEY).setAppId(APP_ID).setLocale('ja')
+        .setTitle('保存先のフォルダを選ぶ').addView(view).addView(shared).enableFeature(google.picker.Feature.SUPPORT_DRIVES)
+        .setCallback(d=>{if(d.action===google.picker.Action.PICKED){const f=d.docs[0];res({id:f.id,name:f.name});}else if(d.action===google.picker.Action.CANCEL)res(null);}).build();
+      picker.setVisible(true);
+    }catch(e){rej(e);}
+  });
+}
 async function driveUpload(bytes,name,overwrite){
   const blob=new Blob([bytes],{type:'application/pdf'});
   if(overwrite&&drive.fileId){
@@ -759,6 +777,7 @@ async function driveUpload(bytes,name,overwrite){
   }
   const make=parents=>{const fd=new FormData();fd.append('metadata',new Blob([JSON.stringify({name,mimeType:'application/pdf',parents})],{type:'application/json'}));fd.append('file',blob);
     return driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name&supportsAllDrives=true',{method:'POST',body:fd});};
+  if(drive.target){await make([drive.target.id]);return {name,where:`「${drive.target.name}」に保存しました`};}
   try{await make(drive.parents.length?drive.parents:undefined);return {name,where:drive.parents.length?'元のファイルと同じフォルダに保存しました':'マイドライブに保存しました'};}
   catch(e){if(!drive.parents.length)throw e;await make(undefined);return {name,where:'同じフォルダに置く権限がなかったため、マイドライブ直下に保存しました'};}
 }
@@ -777,10 +796,13 @@ function baseName(){return (state.docName||'document').replace(/\.pdf$/i,'');}
 async function saveAll(){
   if(!state.pages.length)return;
   document.activeElement&&document.activeElement.blur();
-  const dv=!!drive.fileId;
-  const ok=await dialog({title:'PDFを保存',body:`${dv?`<label class="f">保存先<select id="dest" style="width:100%"><option value="drive">Googleドライブに別名で保存</option><option value="overwrite">Googleドライブの元のファイルを上書き</option><option value="local">このパソコンにダウンロード</option></select></label>`:''}<label class="f">ファイル名<input type="text" id="fn" value="${baseName()}_編集済み.pdf" style="width:100%"></label><p class="muted">全${state.pages.length}ページ。書き込みはPDFに焼き込まれます。${state.pages.some(p=>p.items.some(i=>i.type==='redact'))?'<br><b>墨消しのあるページは画像に変換され、覆った部分のデータは完全に削除されます。</b>':''}</p>`,ok:'保存',
-    onOpen:()=>{const d=$('#dest');if(d)d.onchange=()=>{$('#fn').value=d.value==='overwrite'?drive.name:baseName()+'_編集済み.pdf';$('#fn').disabled=d.value==='overwrite';};}});
-  if(!ok)return;const mode=dv?$('#dest').value:'local';busy(true,'PDFを作成中…');
+  const dv=!!drive.fileId;const canDrive=driveReady();
+  const ok=await dialog({title:'PDFを保存',body:`${(dv||canDrive)?`<label class="f">保存先<select id="dest" style="width:100%">${dv?'<option value="drive">Googleドライブに別名で保存（同じフォルダ）</option><option value="overwrite">Googleドライブの元のファイルを上書き</option>':''}<option value="pick">Googleドライブのフォルダを選んで保存</option><option value="local">このパソコンにダウンロード</option></select></label><div id="pickRow" class="row" hidden><button id="btnPick" type="button">フォルダを選ぶ…</button><span id="pickName" class="muted">${drive.target?drive.target.name:'未選択'}</span></div>`:''}<label class="f">ファイル名<input type="text" id="fn" value="${baseName()}_編集済み.pdf" style="width:100%"></label><p class="muted">全${state.pages.length}ページ。書き込みはPDFに焼き込まれます。${state.pages.some(p=>p.items.some(i=>i.type==='redact'))?'<br><b>墨消しのあるページは画像に変換され、覆った部分のデータは完全に削除されます。</b>':''}</p>`,ok:'保存',
+    onOpen:()=>{const d=$('#dest');if(!d)return;const upd=()=>{$('#fn').value=d.value==='overwrite'?drive.name:baseName()+'_編集済み.pdf';$('#fn').disabled=d.value==='overwrite';$('#pickRow').hidden=d.value!=='pick';};d.onchange=upd;upd();
+      $('#btnPick').onclick=async()=>{try{const f=await pickFolder();if(f){drive.target=f;$('#pickName').textContent=f.name;}}catch(e){$('#pickName').textContent='フォルダ選択を開けませんでした：'+(e.message||e);}};}});
+  if(!ok)return;let mode=(dv||canDrive)?$('#dest').value:'local';
+  if(mode==='pick'){if(!drive.target){msg('保存先フォルダが選ばれていません');return;}mode='drive';}else{drive.target=null;}
+  busy(true,'PDFを作成中…');
   try{const bytes=await buildPdf(state.pages.map((_,i)=>i));await deliver(bytes,($('#fn').value||'document.pdf').replace(/\.pdf$/i,'')+'.pdf',mode);}
   catch(e){console.error(e);await dialog({title:'保存に失敗しました',body:`<p>${(e&&e.message)||e}</p>`,cancel:null});}
   busy(false);
