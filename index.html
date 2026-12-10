@@ -696,18 +696,18 @@ ov.addEventListener('pointerdown',async ev=>{
       const right=cell&&cell.x+cell.w>L.x+L.w?cell.x+cell.w-2:Math.min(pg.w-2,Math.max(L.x+L.w+size*8,L.x+measureW(L.str,size,s.bold)+size));
       pg.items.push({id:nextId++,type:'whiteout',x:L.x,y:L.y,w:L.w,h:L.h});
       const it={id:nextId++,type:'text',x:L.x,y:L.y,w:right-L.x,h:L.h,text:L.str,size,size0:size,color:s.color,bold:s.bold,cell:true,line:true};fitLine(it);
-      pg.items.push(it);state.sel=it.id;setTool('select');renderOverlay();
+      pg.items.push(it);setTool('select');state.sel=it.id;renderOverlay();
       const ta=ov.querySelector(`.item[data-id="${it.id}"] textarea`);
       if(ta){ta.focus();const pos=Math.max(0,Math.min(L.str.length,Math.round((x-L.x)/L.w*L.str.length)));ta.setSelectionRange(pos,pos);}
       msg('元の文字を白で消し、同じ位置に編集枠を置きました。文字は本ツールのフォントで描かれます');return;}}
     pushHistory();const cell=cellAt(lineCache.get(pg.id)||await detectLines(pg),x,y);showCellHint(null);
     let it;if(cell){const pad=Math.min(2,cell.h*0.1);const size=Math.max(6,Math.min(s.size,(cell.h-pad*2)/1.3));it={id:nextId++,type:'text',x:cell.x+pad,y:cell.y+pad,w:cell.w-pad*2,h:cell.h-pad*2,text:'',size,color:s.color,bold:s.bold,cell:true};}
     else it={id:nextId++,type:'text',x,y,w:Math.min(180,pg.w-x),h:s.size*1.3,text:'',size:s.size,color:s.color,bold:s.bold};
-    pg.items.push(it);state.sel=it.id;setTool('select');renderOverlay();const ta=ov.querySelector(`.item[data-id="${it.id}"] textarea`);if(ta)ta.focus();if(cell)msg('マスに合わせて入力枠を置きました');return;}
+    pg.items.push(it);setTool('select');state.sel=it.id;renderOverlay();const ta=ov.querySelector(`.item[data-id="${it.id}"] textarea`);if(ta)ta.focus();if(cell)msg('マスに合わせて入力枠を置きました');return;}
   if(t==='date'){pushHistory();const txt=fmtReiwa(new Date());const cell=cellAt(lineCache.get(pg.id)||await detectLines(pg),x,y);showCellHint(null);
     let it;if(cell){const pad=Math.min(2,cell.h*0.1);const size=Math.max(6,Math.min(s.size,(cell.h-pad*2)/1.3,(cell.w-pad*2)/(txt.length*1.05)));it={id:nextId++,type:'text',x:cell.x+pad,y:cell.y+pad,w:cell.w-pad*2,h:cell.h-pad*2,text:txt,size,color:s.color,bold:s.bold,cell:true};}
     else it={id:nextId++,type:'text',x,y,w:Math.max(80,txt.length*s.size*1.05),h:s.size*1.3,text:txt,size:s.size,color:s.color,bold:s.bold};
-    pg.items.push(it);state.sel=it.id;setTool('select');renderOverlay();return;}
+    pg.items.push(it);setTool('select');state.sel=it.id;renderOverlay();return;}
   if(t==='hanko'){
     const ok=await dialog({title:'印影を作る',body:`<p>丸印に入れる文字（姓など、1〜4文字が見やすいです）</p><input type="text" id="hk" placeholder="例：伊藝" maxlength="6" style="width:100%"><div class="row"><label class="f">大きさ<select id="hs"><option value="24">8mm</option><option value="30" selected>10.5mm</option><option value="34">12mm</option><option value="43">15mm</option></select></label><label class="f">色<input type="color" id="hc" value="#c8321e"></label></div>`});
     if(!ok||!$('#hk').value.trim())return;
@@ -762,7 +762,10 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Delete'||e.key==='Backspace'){deleteSel();return;}
   if(e.key==='Escape'){setTool('select');return;}
   const pg=state.pages[state.cur];const it=pg&&pg.items.find(x=>x.id===state.sel);
-  if(it&&e.key.startsWith('Arrow')){e.preventDefault();const st=e.shiftKey?10:1;shift(it,e.key==='ArrowLeft'?-st:e.key==='ArrowRight'?st:0,e.key==='ArrowUp'?-st:e.key==='ArrowDown'?st:0);renderOverlay();}
+  if(it&&e.key.startsWith('Arrow')){
+    // 文字枠が選ばれているのに入力中でないときの矢印キーは、枠の中にカーソルを入れる（枠そのものを動かすのは Ctrl+矢印）
+    if(it.type==='text'&&!(e.ctrlKey||e.metaKey)){const ta=ov.querySelector(`.item[data-id="${it.id}"] textarea`);if(ta){e.preventDefault();ta.focus();const n=ta.value.length;const pos=(e.key==='ArrowLeft'||e.key==='ArrowUp')?Math.max(0,n-1):n;ta.setSelectionRange(pos,pos);}return;}
+    e.preventDefault();const st=e.shiftKey?10:1;shift(it,e.key==='ArrowLeft'?-st:e.key==='ArrowRight'?st:0,e.key==='ArrowUp'?-st:e.key==='ArrowDown'?st:0);renderOverlay();}
 });
 
 // ---------- raster helpers ----------
