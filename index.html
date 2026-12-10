@@ -693,6 +693,11 @@ ov.addEventListener('pointerdown',async ev=>{
     if(t==='erase'){msg('消したい文字の上をクリックしてください。範囲で消すには「修正テープ」を使います。');return;}
     pushHistory();const it={id:nextId++,type:'redact',x,y,w:0,h:0,fill:'#000000'};pg.items.push(it);drag={mode:'box',it,sx:x,sy:y};ov.setPointerCapture(ev.pointerId);return;
   }
+  if(t==='text'||t==='date'){
+    // すでにある文字枠の上なら、新しい枠を作らずその枠にカーソルを入れる
+    const hit=[...pg.items].reverse().find(i=>i.type==='text'&&x>=i.x&&x<=i.x+i.w&&y>=i.y&&y<=i.y+i.h);
+    if(hit){setTool('select');state.sel=hit.id;renderOverlay();focusCaret(hit,ev);return;}
+  }
   if(t==='text'){
     // 既存の文字の上をクリックしたら、その文字を消して同じ位置に編集できる枠を置く（Acrobatの「テキストを編集」相当）
     const tl=ev.target.closest('[data-tl]');
@@ -726,7 +731,8 @@ ov.addEventListener('pointerdown',async ev=>{
 });
 ov.addEventListener('pointermove',ev=>{
   if(!drag)return;const [x,y]=localPoint(ev);const it=drag.it;
-  if(drag.mode==='move'){const dx=x-drag.sx,dy=y-drag.sy;if(Math.abs(dx)+Math.abs(dy)>0.5)drag.moved=true;const o=drag.o;
+  if(drag.mode==='move'){const dx=x-drag.sx,dy=y-drag.sy;if(!drag.moved&&Math.hypot(dx,dy)*state.zoom<4)return; // 4px未満の揺れはクリック扱い（文字枠内のカーソル移動を邪魔しない）
+    drag.moved=true;const o=drag.o;
     if(it.type==='line'||it.type==='arrow'){it.x1=o.x1+dx;it.x2=o.x2+dx;it.y1=o.y1+dy;it.y2=o.y2+dy;}
     else if(it.type==='pen'){it.points=o.points.map(p=>[p[0]+dx,p[1]+dy]);}else{it.x=o.x+dx;it.y=o.y+dy;}
     renderOverlay();}
@@ -754,13 +760,16 @@ ov.addEventListener('pointerup',ev=>{
   if(d.mode!=='pen'&&d.mode!=='resize'&&d.mode!=='move'&&state.tool!=='redact')setTool(state.tool==='pen'?'pen':'select');
   if(d.mode==='text')return;renderOverlay();
   // 文字をクリックしただけ（動かしていない）なら、その枠にカーソルを入れて続きを書けるようにする
-  if(d.mode==='move'&&!d.moved&&d.it.type==='text'){const ta=ov.querySelector(`.item[data-id="${d.it.id}"] textarea`);if(ta){ta.focus();
-      // クリックした位置にカーソルを置く（文字幅を測って、いちばん近い文字の切れ目を探す）
-      const r=ta.getBoundingClientRect();const px=(ev.clientX-r.left)/state.zoom;const lines=ta.value.split('\n');const lh=d.it.size*1.3;let li=Math.max(0,Math.min(lines.length-1,Math.floor((ev.clientY-r.top)/state.zoom/lh)));
-      let base=0;for(let k=0;k<li;k++)base+=lines[k].length+1;const L=lines[li];let pos=L.length;let prev=0;
-      for(let k=1;k<=L.length;k++){const w=measureW(L.slice(0,k),d.it.size,d.it.bold);if(w>=px){pos=(px-prev<w-px)?k-1:k;break;}prev=w;}
-      const at=base+pos;ta.setSelectionRange(at,at);}}
+  if(d.mode==='move'&&!d.moved&&d.it.type==='text')focusCaret(d.it,ev);
 });
+// 文字枠にカーソルを入れ、クリックした位置に置く（文字幅を測って、いちばん近い文字の切れ目を探す）
+function focusCaret(it,ev){
+  const ta=ov.querySelector(`.item[data-id="${it.id}"] textarea`);if(!ta)return;ta.focus();
+  const r=ta.getBoundingClientRect();const px=(ev.clientX-r.left)/state.zoom;const lines=ta.value.split('\n');const lh=it.size*1.3;let li=Math.max(0,Math.min(lines.length-1,Math.floor((ev.clientY-r.top)/state.zoom/lh)));
+  let base=0;for(let k=0;k<li;k++)base+=lines[k].length+1;const L=lines[li];let pos=L.length;let prev=0;
+  for(let k=1;k<=L.length;k++){const w=measureW(L.slice(0,k),it.size,it.bold);if(w>=px){pos=(px-prev<w-px)?k-1:k;break;}prev=w;}
+  const at=base+pos;ta.setSelectionRange(at,at);
+}
 function pushHistoryBefore(o,it){const k=state.pages[state.cur].items.indexOf(it);const cur=JSON.parse(JSON.stringify(it));Object.assign(it,o);pushHistory();Object.assign(it,cur);}
 function setTool(t){state.tool=t;$$('.tool[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===t));ov.classList.toggle('cross',t!=='select');state.sel=null;renderOverlay();
   showCellHint(null);if(t==='text'||t==='date'){const pg=state.pages[state.cur];if(pg&&!lineCache.has(pg.id))detectLines(pg).then(()=>{});msg(t==='text'?'表のマスの中をクリックすると、マスに合わせて入力枠ができます':'日付を入れるマスをクリック');}
