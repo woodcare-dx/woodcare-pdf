@@ -124,6 +124,24 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--mu
 #modal h2{margin:0;font-size:15px}
 #modal .body{display:flex;flex-direction:column;gap:10px;line-height:1.5}
 #modal .btns{display:flex;gap:8px;justify-content:flex-end}
+#org{position:fixed;inset:0;background:var(--bg);z-index:45;display:flex;flex-direction:column}
+#org .bar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+#org .bar .sp{flex:1}
+#org .bar .glabel{font-size:11px;color:var(--muted);margin-left:8px}
+#org .grid{flex:1;overflow:auto;padding:16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px;align-content:start}
+.ocard{position:relative;background:var(--panel);border:2px solid var(--line);border-radius:8px;padding:8px 8px 6px;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;user-select:none;transition:border-color .1s}
+.ocard:hover{border-color:var(--muted)}
+.ocard.sel{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel))}
+.ocard.dragover{border-style:dashed;border-color:var(--accent)}
+.ocard canvas,.ocard .blank{box-shadow:var(--shadow);background:#fff;max-width:100%}
+.ocard .blank{width:120px;border:1px solid var(--line)}
+.ocard .n{font-size:12px;color:var(--muted)}
+.ocard .chk{position:absolute;left:8px;top:8px;width:18px;height:18px;border-radius:4px;border:2px solid var(--muted);background:var(--panel);display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff}
+.ocard.sel .chk{background:var(--accent);border-color:var(--accent)}
+.ocard .acts{position:absolute;right:6px;top:6px;display:none;gap:4px}
+.ocard:hover .acts{display:flex}
+.ocard .acts button{padding:2px 6px;font-size:12px;min-height:0}
+#org .count{font-size:12px;color:var(--muted)}
 #busy{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--ink);color:var(--ink-fg);padding:10px 16px;border-radius:8px;z-index:60;box-shadow:var(--shadow);font-size:13px}
 .togglebtn{display:none}
 
@@ -149,7 +167,7 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--mu
     <span id="docname"></span>
     <button class="togglebtn" id="btnPages">ページ一覧</button>
     <button class="togglebtn" id="btnProps">設定</button>
-    <button id="btnSaveSel" title="指定したページだけを別PDFにする（分割・抜き出し）">ページを抜き出す</button>
+    <button id="btnSaveSel" title="全ページを一覧で見ながら、削除・回転・並べ替え・抜き出しをする">ページを整理</button>
     <button id="btnSave" class="accent">保存</button>
   </div>
 
@@ -228,6 +246,16 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--mu
 </div>
 
 <div id="modal" hidden><div class="card"><h2 id="mTitle"></h2><div class="body" id="mBody"></div><div class="btns"><button id="mCancel">キャンセル</button><button id="mOk" class="primary">OK</button></div></div></div>
+<div id="org" hidden>
+  <div class="bar">
+    <strong>ページを整理</strong><span class="count" id="orgCount"></span>
+    <span class="glabel">選択</span><button id="orgAll">すべて選択</button><button id="orgNone">選択解除</button>
+    <span class="glabel">選んだページを</span><button id="orgRotL">↶ 回転</button><button id="orgRotR">回転 ↷</button><button id="orgDel">削除</button><button id="orgExtract" class="accent">抜き出して保存</button>
+    <span class="sp"></span>
+    <button id="orgUndo">元に戻す</button><button id="orgClose">閉じる</button>
+  </div>
+  <div class="grid" id="orgGrid"></div>
+</div>
 <div id="busy" hidden>処理中…</div>
 <input type="file" id="fileIn" accept="application/pdf,.pdf" multiple hidden>
 <input type="file" id="imgIn" accept="image/png,image/jpeg,.png,.jpg,.jpeg" hidden>
@@ -907,15 +935,64 @@ async function saveAll(){
   catch(e){console.error(e);await dialog({title:'保存に失敗しました',body:`<p>${(e&&e.message)||e}</p>`,cancel:null});}
   busy(false);
 }
-async function saveSel(){
+// ---------- ページを整理（Acrobatの「ページを整理」相当） ----------
+const orgSel=new Set();let orgLast=-1;
+function openOrganize(){if(!state.pages.length)return;document.activeElement&&document.activeElement.blur();orgSel.clear();if(state.cur>=0)orgSel.add(state.pages[state.cur].id);$('#org').hidden=false;renderOrg();}
+function closeOrganize(){$('#org').hidden=true;renderThumbs();showPage(Math.min(Math.max(state.cur,0),state.pages.length-1));}
+function orgIdx(){const a=[];state.pages.forEach((p,i)=>{if(orgSel.has(p.id))a.push(i);});return a;}
+function renderOrg(){
+  const g=$('#orgGrid');g.innerHTML='';
+  for(const id of [...orgSel])if(!state.pages.some(p=>p.id===id))orgSel.delete(id);
+  $('#orgCount').textContent=`全${state.pages.length}ページ・${orgSel.size}ページ選択中`;
+  $('#orgUndo').disabled=!state.history.length;
+  state.pages.forEach((pg,i)=>{
+    const d=document.createElement('div');d.className='ocard'+(orgSel.has(pg.id)?' sel':'');d.draggable=true;d.title='クリックで選択、Shift+クリックで範囲選択、ダブルクリックで開く、ドラッグで並べ替え';
+    const chk=document.createElement('div');chk.className='chk';chk.textContent='✓';
+    const acts=document.createElement('div');acts.className='acts';acts.innerHTML='<button data-a="l" title="左に回転">↶</button><button data-a="r" title="右に回転">↷</button><button data-a="d" title="このページを削除">削除</button>';
+    acts.onclick=e=>{e.stopPropagation();const a=e.target.dataset.a;if(!a)return;pushHistory();if(a==='d'){state.pages.splice(i,1);state.cur=Math.min(state.cur,state.pages.length-1);}else pg.rot=(pg.rot+(a==='l'?-90:90)+360)%360;renderOrg();};
+    const n=document.createElement('div');n.className='n';n.textContent=`${i+1}${pg.rot?' ・'+pg.rot+'°':''}`;
+    if(pg.blank){const b=document.createElement('div');b.className='blank';const rs=rotSize(pg);b.style.height=Math.round(120*rs.h/rs.w)+'px';d.append(chk,acts,b,n);}
+    else{const c=document.createElement('canvas');d.append(chk,acts,c,n);drawThumb(pg,c).then(()=>{c.style.width='';c.style.maxHeight='190px';});}
+    d.onclick=e=>{if(e.shiftKey&&orgLast>=0){const [a,b]=[Math.min(orgLast,i),Math.max(orgLast,i)];for(let k=a;k<=b;k++)orgSel.add(state.pages[k].id);}
+      else if(e.ctrlKey||e.metaKey){orgSel.has(pg.id)?orgSel.delete(pg.id):orgSel.add(pg.id);}
+      else{if(orgSel.has(pg.id)&&orgSel.size===1)orgSel.delete(pg.id);else{orgSel.clear();orgSel.add(pg.id);}}
+      orgLast=i;renderOrg();};
+    d.ondblclick=()=>{state.cur=i;closeOrganize();};
+    d.ondragstart=e=>{e.dataTransfer.setData('text/plain',String(i));e.dataTransfer.effectAllowed='move';};
+    d.ondragover=e=>{e.preventDefault();d.classList.add('dragover');};
+    d.ondragleave=()=>d.classList.remove('dragover');
+    d.ondrop=e=>{e.preventDefault();d.classList.remove('dragover');const from=+e.dataTransfer.getData('text/plain');if(from===i||isNaN(from))return;pushHistory();const [m]=state.pages.splice(from,1);state.pages.splice(i,0,m);state.cur=i;renderOrg();};
+    g.appendChild(d);
+  });
+}
+$('#orgAll').onclick=()=>{state.pages.forEach(p=>orgSel.add(p.id));renderOrg();};
+$('#orgNone').onclick=()=>{orgSel.clear();renderOrg();};
+$('#orgRotL').onclick=()=>{const idx=orgIdx();if(!idx.length)return msg('回転するページを選んでください');pushHistory();idx.forEach(i=>{const p=state.pages[i];p.rot=(p.rot+270)%360;});renderOrg();};
+$('#orgRotR').onclick=()=>{const idx=orgIdx();if(!idx.length)return msg('回転するページを選んでください');pushHistory();idx.forEach(i=>{const p=state.pages[i];p.rot=(p.rot+90)%360;});renderOrg();};
+$('#orgDel').onclick=async()=>{const idx=orgIdx();if(!idx.length)return msg('削除するページを選んでください');
+  if(idx.length>=state.pages.length){await dialog({title:'削除できません',body:'<p>すべてのページを削除することはできません。1ページ以上残してください。</p>',cancel:null});return;}
+  pushHistory();const keep=new Set(idx);state.pages=state.pages.filter((_,i)=>!keep.has(i));state.cur=Math.min(state.cur,state.pages.length-1);orgSel.clear();renderOrg();msg(`${idx.length}ページを削除しました（「元に戻す」で戻せます）`);};
+$('#orgUndo').onclick=()=>{undo();renderOrg();};
+$('#orgClose').onclick=closeOrganize;
+$('#orgExtract').onclick=()=>{const idx=orgIdx();if(!idx.length)return msg('抜き出すページを選んでください');saveSel(idx);};
+document.addEventListener('keydown',e=>{if($('#org').hidden||!$('#modal').hidden)return;if(e.key==='Escape')closeOrganize();if(e.key==='Delete'||e.key==='Backspace'){if(e.target.tagName!=='INPUT')$('#orgDel').click();}if((e.ctrlKey||e.metaKey)&&e.key==='a'){e.preventDefault();$('#orgAll').click();}});
+async function saveSel(idx){
   if(!state.pages.length)return;
-  const ok=await dialog({title:'ページを抜き出して保存',body:`<p>抜き出すページを指定してください（例：1-3, 5）。1ページずつ別ファイルにしたい場合は、1ページずつ指定して繰り返してください。</p><input type="text" id="rg" value="${state.cur+1}" style="width:100%"><label class="f">ファイル名<input type="text" id="fn" value="${baseName()}_抜粋.pdf" style="width:100%"></label>`,ok:'保存'});
-  if(!ok)return;const idx=parseRange($('#rg').value,state.pages.length);if(!idx.length){msg('ページ指定が読み取れませんでした');return;}
+  if(!idx){ // 整理画面以外から呼ばれたときは番号指定
+    const ok=await dialog({title:'ページを抜き出して保存',body:`<p>抜き出すページを指定してください（例：1-3, 5）。</p><input type="text" id="rg" value="${state.cur+1}" style="width:100%"><label class="f">ファイル名<input type="text" id="fn" value="${baseName()}_抜粋.pdf" style="width:100%"></label>`,ok:'保存'});
+    if(!ok)return;idx=parseRange($('#rg').value,state.pages.length);if(!idx.length){msg('ページ指定が読み取れませんでした');return;}
+  }else{
+    const label=idx.map(i=>i+1).join(', ');
+    const ok=await dialog({title:'選んだページを抜き出して保存',body:`<p>${idx.length}ページ（${label.length>60?label.slice(0,60)+'…':label}）を別のPDFにします。</p><label class="f">ファイル名<input type="text" id="fn" value="${baseName()}_抜粋.pdf" style="width:100%"></label><label class="f" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="rmAfter">抜き出したページを、いま開いている文書から削除する</label>`,ok:'次へ'});
+    if(!ok)return;
+  }
+  const rmAfter=!!($('#rmAfter')&&$('#rmAfter').checked);
   const fname=($('#fn').value||'extract.pdf').replace(/\.pdf$/i,'')+'.pdf';busy(true,'PDFを作成中…');
   try{const bytes=await buildPdf(idx);busy(false);
     const ok2=await dialog({title:'この内容で保存します',wide:true,body:`${await previewHtml(bytes)}<p class="muted">${idx.length}ページ・${(bytes.length/1024).toFixed(0)} KB・${fname}</p>`,ok:'保存',cancel:'戻る'});
     if(!ok2){msg('保存を取りやめました');return;}
-    busy(true,'保存中…');await deliver(bytes,fname,drive.fileId?'drive':'local');}
+    busy(true,'保存中…');await deliver(bytes,fname,drive.fileId?'drive':'local');
+    if(rmAfter&&idx.length<state.pages.length){pushHistory();const rm=new Set(idx);state.pages=state.pages.filter((_,i)=>!rm.has(i));state.cur=Math.min(state.cur,state.pages.length-1);orgSel.clear();if(!$('#org').hidden)renderOrg();}}
   catch(e){console.error(e);await dialog({title:'保存に失敗しました',body:`<p>${(e&&e.message)||e}</p>`,cancel:null});}
   busy(false);
 }
@@ -931,7 +1008,7 @@ $('#fileIn').onchange=()=>{openFiles(Array.from($('#fileIn').files),$('#fileIn')
 const pick=append=>{$('#fileIn').dataset.append=append?'1':'0';$('#fileIn').click();};
 $('#btnOpen').onclick=()=>pick(false);$('#btnOpen2').onclick=()=>pick(false);$('#btnAdd').onclick=()=>pick(true);
 $('#btnSample').onclick=makeSample;$('#btnBlank').onclick=addBlank;
-$('#btnSave').onclick=saveAll;$('#btnSaveSel').onclick=saveSel;
+$('#btnSave').onclick=saveAll;$('#btnSaveSel').onclick=openOrganize;
 $('#btnUndo').onclick=undo;$('#btnUndo').disabled=true;
 $('#btnRotL').onclick=()=>rotatePage(-90);$('#btnRotR').onclick=()=>rotatePage(90);$('#btnDelPage').onclick=deletePage;
 $('#btnZoomIn').onclick=()=>{state.zoom=Math.min(4,state.zoom*1.2);showPage(state.cur);};
