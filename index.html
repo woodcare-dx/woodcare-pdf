@@ -500,7 +500,8 @@ function renderOverlay(){
       const d=document.createElement('div');d.className='item'+(state.sel===it.id?' on':'');d.dataset.id=it.id;
       d.style.cssText=`left:${it.x*z}px;top:${it.y*z}px;width:${it.w*z}px;height:${it.h*z}px;color:${it.color}`;
       const ta=document.createElement('textarea');ta.value=it.text;ta.style.fontSize=it.size*z+'px';ta.style.fontWeight=it.bold?'700':'400';ta.spellcheck=false;ta.setAttribute('aria-label','文字');
-      ta.oninput=()=>{it.text=ta.value;if(it.cell)return;ta.style.height='0';it.h=Math.max(it.size*1.3,ta.scrollHeight/z);ta.style.height=it.h*z+'px';d.style.height=it.h*z+'px';};
+      if(it.line){ta.wrap='off';ta.style.whiteSpace='pre';ta.style.overflow='hidden';}
+      ta.oninput=()=>{it.text=ta.value;if(it.line){const w0=it.w;fitLine(it);ta.style.fontSize=it.size*z+'px';if(it.w!==w0)d.style.width=it.w*z+'px';ta.scrollLeft=0;return;}if(it.cell)return;ta.style.height='0';it.h=Math.max(it.size*1.3,ta.scrollHeight/z);ta.style.height=it.h*z+'px';d.style.height=it.h*z+'px';};
       ta.onfocus=()=>pushHistory();
       d.appendChild(ta);ov.appendChild(d);
     }else if(it.type==='image'){
@@ -692,9 +693,9 @@ ov.addEventListener('pointerdown',async ev=>{
     const tl=ev.target.closest('[data-tl]');
     if(tl){const L=(lineTextCache.get(pg.id)||[])[+tl.dataset.tl];if(L){pushHistory();showCellHint(null);
       const size=Math.max(6,(L.h-1.6)/1.25);const cell=cellAt(lineCache.get(pg.id)||await detectLines(pg),x,y);
-      const right=cell&&cell.x+cell.w>L.x+L.w?cell.x+cell.w-2:Math.min(pg.w-2,L.x+L.w+size*8);
+      const right=cell&&cell.x+cell.w>L.x+L.w?cell.x+cell.w-2:Math.min(pg.w-2,Math.max(L.x+L.w+size*8,L.x+measureW(L.str,size,s.bold)+size));
       pg.items.push({id:nextId++,type:'whiteout',x:L.x,y:L.y,w:L.w,h:L.h});
-      const it={id:nextId++,type:'text',x:L.x,y:L.y,w:right-L.x,h:L.h,text:L.str,size,color:s.color,bold:s.bold,cell:true};
+      const it={id:nextId++,type:'text',x:L.x,y:L.y,w:right-L.x,h:L.h,text:L.str,size,size0:size,color:s.color,bold:s.bold,cell:true,line:true};fitLine(it);
       pg.items.push(it);state.sel=it.id;setTool('select');renderOverlay();
       const ta=ov.querySelector(`.item[data-id="${it.id}"] textarea`);
       if(ta){ta.focus();const pos=Math.max(0,Math.min(L.str.length,Math.round((x-L.x)/L.w*L.str.length)));ta.setSelectionRange(pos,pos);}
@@ -726,7 +727,7 @@ ov.addEventListener('pointermove',ev=>{
     renderOverlay();}
   else if(drag.mode==='resize'){const o=drag.o;
     if(it.type==='line'||it.type==='arrow'){it.x2=x;it.y2=y;}
-    else{it.w=Math.max(8,o.w+(x-drag.sx));if(it.type==='image')it.h=it.w*o.h/o.w;else if(it.type==='text')it.h=Math.max(it.size*1.3,o.h+(y-drag.sy));else it.h=Math.max(8,o.h+(y-drag.sy));}
+    else{it.w=Math.max(8,o.w+(x-drag.sx));if(it.type==='image')it.h=it.w*o.h/o.w;else if(it.type==='text'){it.h=Math.max(it.size*1.3,o.h+(y-drag.sy));if(it.line)fitLine(it);}else it.h=Math.max(8,o.h+(y-drag.sy));}
     renderOverlay();}
   else if(drag.mode==='pen'){const l=it.points[it.points.length-1];if(Math.hypot(l[0]-x,l[1]-y)>1){it.points.push([x,y]);const el=$('#shapes').querySelector(`[data-id="${it.id}"]`);if(el)el.setAttribute('points',it.points.map(q=>q.join(',')).join(' '));}}
   else if(drag.mode==='line'){it.x2=x;it.y2=y;renderOverlay();}
@@ -781,7 +782,7 @@ function hankoPng(text,color){
 function wrapLines(g,text,maxW){const out=[];for(const para of text.split('\n')){let line='';for(const ch of Array.from(para)){const t=line+ch;if(g.measureText(t).width>maxW&&line){out.push(line);line=ch;}else line=t;}out.push(line);}return out;}
 async function textPng(text,size,color,bold,w){ // render text to PNG bytes at 4x
   const K=4,c=document.createElement('canvas');const g=c.getContext('2d');
-  const font=`${bold?'700':'400'} ${size*K}px "Noto Sans JP","Hiragino Sans","Yu Gothic UI",sans-serif`;
+  const font=`${bold?'700':'400'} ${size*K}px "Noto Sans JP","Hiragino Sans","Yu Gothic UI",system-ui,sans-serif`;
   try{await document.fonts.load(font);}catch(e){}
   g.font=font;const lines=wrapLines(g,text,w?w*K:1e9);const lh=size*K*1.3;
   const W=w?w*K:Math.max(...lines.map(l=>g.measureText(l).width))+2*K,H=Math.max(lh*lines.length,lh);
@@ -789,6 +790,13 @@ async function textPng(text,size,color,bold,w){ // render text to PNG bytes at 4
   lines.forEach((l,i)=>g.fillText(l,w?0:K,lh*i+lh/2));
   const blob=await new Promise(r=>c.toBlob(r,'image/png'));return new Uint8Array(await blob.arrayBuffer());
 }
+// 1行編集の枠：文字が枠からはみ出すなら、Acrobatと同じく文字を少し小さくして1行に収める
+let _ms=null; // 画面の入力枠と同じフォントで測るため、見えないspanで測る
+function measureW(text,size,bold){if(!_ms){_ms=document.createElement('span');_ms.style.cssText='position:absolute;left:-9999px;top:0;visibility:hidden;white-space:pre;font-family:var(--font);line-height:1.3';document.body.appendChild(_ms);}
+  _ms.style.fontSize=size+'px';_ms.style.fontWeight=bold?'700':'400';_ms.textContent=text;return _ms.getBoundingClientRect().width;}
+function fitLine(it,pgW){if(!it.line)return;const base=it.size0||it.size;let sz=base;const avail=Math.max(10,it.w-2);while(sz>6&&measureW(it.text,sz,it.bold)*1.04+2>avail)sz-=0.5;it.size=sz;
+  // 最小の大きさでも入り切らないときは、枠をページの右端まで広げる
+  const need=measureW(it.text,sz,it.bold)*1.04+4;const pg=state.pages[state.cur];const maxW=((pgW||(pg&&pg.w))||1e9)-it.x-2;if(need>it.w&&it.w<maxW)it.w=Math.min(maxW,need);}
 function dataUrlToBytes(u){const b=atob(u.slice(u.indexOf(',')+1));const a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a;}
 
 // ---------- export ----------
@@ -803,7 +811,7 @@ function drawBoxImage(page,vp,img,x,y,w,h){ // place an image whose display box 
 }
 function pdfRect(vp,x,y,w,h){const pts=[[x,y],[x+w,y],[x,y+h],[x+w,y+h]].map(p=>vp.convertToPdfPoint(p[0],p[1]));const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);const mx=Math.min(...xs),my=Math.min(...ys);return{x:mx,y:my,width:Math.max(...xs)-mx,height:Math.max(...ys)-my};}
 async function drawItem(doc,page,vp,it){
-  if(it.type==='text'){if(!it.text.trim())return;const png=await doc.embedPng(await textPng(it.text,it.size,it.color,it.bold,it.w));drawBoxImage(page,vp,png,it.x,it.y,it.w,png.height/4);}
+  if(it.type==='text'){if(!it.text.trim())return;if(it.line){fitLine(it);const png=await doc.embedPng(await textPng(it.text,it.size,it.color,it.bold,null));drawBoxImage(page,vp,png,it.x,it.y,png.width/4,png.height/4);return;}const png=await doc.embedPng(await textPng(it.text,it.size,it.color,it.bold,it.w));drawBoxImage(page,vp,png,it.x,it.y,it.w,png.height/4);}
   else if(it.type==='image'){const bytes=dataUrlToBytes(it.src);const img=it.src.startsWith('data:image/jpeg')?await doc.embedJpg(bytes):await doc.embedPng(bytes);drawBoxImage(page,vp,img,it.x,it.y,it.w,it.h);}
   else if(it.type==='rect'){page.drawRectangle({...pdfRect(vp,it.x,it.y,it.w,it.h),borderColor:hexToRgb(it.stroke),borderWidth:it.width});}
   else if(it.type==='highlight'){page.drawRectangle({...pdfRect(vp,it.x,it.y,it.w,it.h),color:hexToRgb(it.fill),opacity:.4,blendMode:BlendMode.Multiply});}
