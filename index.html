@@ -687,8 +687,10 @@ ov.addEventListener('pointerup',ev=>{
   else if(d.mode==='box'&&(d.it.w<3||d.it.h<3)){pg.items=pg.items.filter(x=>x!==d.it);state.history.pop();}
   else if(d.mode==='line'&&Math.hypot(d.it.x2-d.it.x1,d.it.y2-d.it.y1)<3){pg.items=pg.items.filter(x=>x!==d.it);state.history.pop();}
   else if(d.mode!=='resize'){state.sel=d.it.id;}
-  if(d.mode!=='pen'&&d.mode!=='resize'&&state.tool!=='redact')setTool(state.tool==='pen'?'pen':'select');
+  if(d.mode!=='pen'&&d.mode!=='resize'&&d.mode!=='move'&&state.tool!=='redact')setTool(state.tool==='pen'?'pen':'select');
   if(d.mode==='text')return;renderOverlay();
+  // 文字をクリックしただけ（動かしていない）なら、その枠にカーソルを入れて続きを書けるようにする
+  if(d.mode==='move'&&!d.moved&&d.it.type==='text'){const ta=ov.querySelector(`.item[data-id="${d.it.id}"] textarea`);if(ta){ta.focus();const n=ta.value.length;ta.setSelectionRange(n,n);}}
 });
 function pushHistoryBefore(o,it){const k=state.pages[state.cur].items.indexOf(it);const cur=JSON.parse(JSON.stringify(it));Object.assign(it,o);pushHistory();Object.assign(it,cur);}
 function setTool(t){state.tool=t;$$('.tool[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===t));ov.classList.toggle('cross',t!=='select');state.sel=null;renderOverlay();
