@@ -544,11 +544,25 @@ async function loadTextBoxes(pg){
   }
   textCache.set(pg.id,boxes);return boxes;
 }
+// 同じ行で隣り合う文字のかたまりを1行にまとめる（「文字」ツールで既存の文字を編集するため）
+const lineTextCache=new Map();
+async function loadTextLines(pg){
+  if(lineTextCache.has(pg.id))return lineTextCache.get(pg.id);
+  const boxes=(await loadTextBoxes(pg)).map(b=>({...b})).sort((a,b)=>(a.y-b.y)||(a.x-b.x));
+  const lines=[];
+  for(const b of boxes){
+    const L=lines.find(l=>{const ov=Math.min(l.y+l.h,b.y+b.h)-Math.max(l.y,b.y);return ov>Math.min(l.h,b.h)*.6&&b.x>=l.x-l.h&&b.x-(l.x+l.w)<l.h*1.2;});
+    if(L){const gap=b.x-(L.x+L.w);if(gap>L.h*.3&&!/\s$/.test(L.str)&&!/^\s/.test(b.str))L.str+=' ';L.str+=b.str;const x1=Math.max(L.x+L.w,b.x+b.w),y1=Math.max(L.y+L.h,b.y+b.h);L.x=Math.min(L.x,b.x);L.y=Math.min(L.y,b.y);L.w=x1-L.x;L.h=y1-L.y;}
+    else lines.push({x:b.x,y:b.y,w:b.w,h:b.h,str:b.str});
+  }
+  lineTextCache.set(pg.id,lines);return lines;
+}
 async function renderTextBoxes(){
   const g=$('#textboxes');g.innerHTML='';
-  const pg=state.pages[state.cur];if(!pg||(state.tool!=='erase'&&state.tool!=='redact'))return;
-  const boxes=await loadTextBoxes(pg);
-  if(state.pages[state.cur]!==pg||(state.tool!=='erase'&&state.tool!=='redact'))return;
+  const pg=state.pages[state.cur];if(!pg||(state.tool!=='erase'&&state.tool!=='redact'&&state.tool!=='text'))return;
+  const boxes=state.tool==='text'?await loadTextLines(pg):await loadTextBoxes(pg);
+  if(state.pages[state.cur]!==pg||(state.tool!=='erase'&&state.tool!=='redact'&&state.tool!=='text'))return;
+  if(state.tool==='text'){const ns='http://www.w3.org/2000/svg';boxes.forEach((b,i)=>{const r=document.createElementNS(ns,'rect');r.setAttribute('x',b.x);r.setAttribute('y',b.y);r.setAttribute('width',b.w);r.setAttribute('height',b.h);r.dataset.tl=i;const t=document.createElementNS(ns,'title');t.textContent='クリックでこの文字を編集：'+b.str;r.appendChild(t);g.appendChild(r);});return;}
   const ns='http://www.w3.org/2000/svg';
   boxes.forEach((b,i)=>{const r=document.createElementNS(ns,'rect');r.setAttribute('x',b.x);r.setAttribute('y',b.y);r.setAttribute('width',b.w);r.setAttribute('height',b.h);r.dataset.tb=i;const t=document.createElementNS(ns,'title');t.textContent=b.str;r.appendChild(t);g.appendChild(r);});
   if(!boxes.length)msg('このページには選べる文字がありません（スキャン画像の可能性）。範囲をドラッグして指定してください。');
@@ -669,7 +683,19 @@ ov.addEventListener('pointerdown',async ev=>{
     if(t==='erase'){msg('消したい文字の上をクリックしてください。範囲で消すには「修正テープ」を使います。');return;}
     pushHistory();const it={id:nextId++,type:'redact',x,y,w:0,h:0,fill:'#000000'};pg.items.push(it);drag={mode:'box',it,sx:x,sy:y};ov.setPointerCapture(ev.pointerId);return;
   }
-  if(t==='text'){pushHistory();const cell=cellAt(lineCache.get(pg.id)||await detectLines(pg),x,y);showCellHint(null);
+  if(t==='text'){
+    // 既存の文字の上をクリックしたら、その文字を消して同じ位置に編集できる枠を置く（Acrobatの「テキストを編集」相当）
+    const tl=ev.target.closest('[data-tl]');
+    if(tl){const L=(lineTextCache.get(pg.id)||[])[+tl.dataset.tl];if(L){pushHistory();showCellHint(null);
+      const size=Math.max(6,(L.h-1.6)/1.25);const cell=cellAt(lineCache.get(pg.id)||await detectLines(pg),x,y);
+      const right=cell&&cell.x+cell.w>L.x+L.w?cell.x+cell.w-2:Math.min(pg.w-2,L.x+L.w+size*8);
+      pg.items.push({id:nextId++,type:'whiteout',x:L.x,y:L.y,w:L.w,h:L.h});
+      const it={id:nextId++,type:'text',x:L.x,y:L.y,w:right-L.x,h:L.h,text:L.str,size,color:s.color,bold:s.bold,cell:true};
+      pg.items.push(it);state.sel=it.id;setTool('select');renderOverlay();
+      const ta=ov.querySelector(`.item[data-id="${it.id}"] textarea`);
+      if(ta){ta.focus();const pos=Math.max(0,Math.min(L.str.length,Math.round((x-L.x)/L.w*L.str.length)));ta.setSelectionRange(pos,pos);}
+      msg('元の文字を白で消し、同じ位置に編集枠を置きました。文字は本ツールのフォントで描かれます');return;}}
+    pushHistory();const cell=cellAt(lineCache.get(pg.id)||await detectLines(pg),x,y);showCellHint(null);
     let it;if(cell){const pad=Math.min(2,cell.h*0.1);const size=Math.max(6,Math.min(s.size,(cell.h-pad*2)/1.3));it={id:nextId++,type:'text',x:cell.x+pad,y:cell.y+pad,w:cell.w-pad*2,h:cell.h-pad*2,text:'',size,color:s.color,bold:s.bold,cell:true};}
     else it={id:nextId++,type:'text',x,y,w:Math.min(180,pg.w-x),h:s.size*1.3,text:'',size:s.size,color:s.color,bold:s.bold};
     pg.items.push(it);state.sel=it.id;setTool('select');renderOverlay();const ta=ov.querySelector(`.item[data-id="${it.id}"] textarea`);if(ta)ta.focus();if(cell)msg('マスに合わせて入力枠を置きました');return;}
