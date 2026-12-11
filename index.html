@@ -199,6 +199,7 @@ span#docname:empty{display:none}
     <button class="togglebtn" id="btnProps">設定</button>
     <a id="btnHelp" href="help/" target="_blank" rel="noopener" title="操作説明書を別タブで開く" style="text-decoration:none"><button type="button">？ 説明書</button></a>
     <button id="btnSave" class="accent">保存</button>
+    <button id="btnSend" title="メールまたはFAX（eFax）で外部へ送る">✉ 外部へ送信</button>
   </div>
 
   <div id="toolbar">
@@ -1081,7 +1082,8 @@ function parseRange(s,n){const set=new Set();for(const part of s.split(/[,、\s]
 // ---------- Google Drive 連携 ----------
 // ドライブの「アプリで開く」は ?state={"ids":[...],"action":"open"} を付けてこのページを開く。
 const DRIVE_CLIENT_ID=window.WOODCARE_DRIVE_CLIENT_ID||''; // Google Cloud の OAuth クライアントID（ウェブ アプリケーション）
-const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile';
+const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/gmail.compose';
+const GMAIL_SCOPE='https://www.googleapis.com/auth/gmail.compose';
 const PICKER_KEY=window.WOODCARE_PICKER_KEY||'';const APP_ID=window.WOODCARE_APP_ID||'';
 const drive={token:null,fileId:null,name:'',parents:[],exp:0,driveId:null,hint:null,target:null};
 const RS_KEY='woodcare-pdf-redirect';
@@ -1212,6 +1214,90 @@ async function saveAll(){
   catch(e){console.error(e);await dialog({title:'保存に失敗しました',body:`<p>${(e&&e.message)||e}</p>`,cancel:null});}
   busy(false);
 }
+
+// ---------- 外部へ送信（メール／FAX） ----------
+// 送信そのものはGmailの画面で人が「送信」を押す。ここではPDFを添付した下書きを作るだけ。
+const FAX_KEY='woodcare-pdf-faxbook',SEND_KEY='woodcare-pdf-sendlast';
+function loadFax(){try{const a=JSON.parse(localStorage.getItem(FAX_KEY)||'[]');return Array.isArray(a)?a:[];}catch(e){return [];}}
+function saveFax(a){try{localStorage.setItem(FAX_KEY,JSON.stringify(a));}catch(e){}}
+function faxAddr(num){const d=String(num||'').replace(/[^0-9]/g,'');if(d.length<9)return '';return '81'+d.replace(/^0/,'')+'@efaxsend.com';}
+function b64utf8(str){return btoa(unescape(encodeURIComponent(str)));}
+function b64bytes(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s);}
+function mimeWord(s){return /^[\x20-\x7e]*$/.test(s)?s:'=?UTF-8?B?'+b64utf8(s)+'?=';}
+function buildMime({to,subject,body,fname,bytes}){
+  const bd='----woodcare'+Date.now().toString(36);
+  const lines=[`To: ${to}`,`Subject: ${mimeWord(subject)}`,'MIME-Version: 1.0',`Content-Type: multipart/mixed; boundary="${bd}"`,'',`--${bd}`,'Content-Type: text/plain; charset="UTF-8"','Content-Transfer-Encoding: base64','',b64utf8(body).replace(/.{76}/g,'$&\r\n'),`--${bd}`,
+    `Content-Type: application/pdf; name="${mimeWord(fname)}"`,`Content-Disposition: attachment; filename="${mimeWord(fname)}"`,'Content-Transfer-Encoding: base64','',b64bytes(bytes).replace(/.{76}/g,'$&\r\n'),`--${bd}--`];
+  return lines.join('\r\n');
+}
+async function ensureGmailScope(){
+  // 以前の許可にGmailが含まれていないときは、許可画面をもう一度出す
+  const t=await driveToken();
+  try{const r=await fetch('https://www.googleapis.com/oauth2/v3/tokeninfo?access_token='+encodeURIComponent(t));const j=await r.json();if(j&&j.scope&&j.scope.split(' ').includes(GMAIL_SCOPE))return t;}catch(e){}
+  drive.token=null;try{localStorage.removeItem(TOK_KEY);}catch(e){}
+  return driveToken();
+}
+async function createDraft(mime){
+  await ensureGmailScope();
+  const raw=b64utf8(mime).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  const r=await driveFetch('https://gmail.googleapis.com/gmail/v1/users/me/drafts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:{raw}})});
+  return r.json();
+}
+async function sendDialog(){
+  if(!state.pages.length)return;
+  document.activeElement&&document.activeElement.blur();
+  if(!driveReady()){await dialog({title:'送信できません',body:'<p>Googleログインの部品が読み込めていません（ネット未接続の可能性）。</p>',cancel:null});return;}
+  const last=(()=>{try{return JSON.parse(localStorage.getItem(SEND_KEY)||'{}');}catch(e){return {};}})();
+  const snips=loadSnips();const fax=loadFax();
+  const fname=(state.renamed?state.docName:baseName()+'.pdf').replace(/\.pdf$/i,'')+'.pdf';
+  const esc=t=>String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const faxOpts=()=>'<option value="">（FAX帳から選ぶ）</option>'+loadFax().map((f,i)=>`<option value="${i}">${esc(f.name)}　${esc(f.num)}</option>`).join('');
+  const body=`<div class="dests">
+    <label class="dest on"><input type="radio" name="sk" value="mail" checked><b>メールで送る</b><span>PDFを添付したGmailの下書きを作り、Gmailの画面で確認してから送信します</span></label>
+    <label class="dest"><input type="radio" name="sk" value="fax"><b>FAXで送る（eFax）</b><span>FAX番号あてのメール下書きを作ります。eFaxがFAXとして届けます</span></label></div>
+    <div id="skMail">
+      <label class="f">宛先メールアドレス<input type="text" id="skTo" value="${esc(last.to)}" placeholder="例：example@example.jp（複数はカンマ区切り）" style="width:100%"></label>
+    </div>
+    <div id="skFax" hidden>
+      <label class="f">送付先（FAX帳）<select id="skBook" style="width:100%">${faxOpts()}</select></label>
+      <div class="row" style="gap:6px;align-items:end"><label class="f" style="flex:1">送付先名<input type="text" id="skFname" placeholder="例：○○病院 地域連携室" style="width:100%"></label>
+      <label class="f" style="flex:1">FAX番号<input type="text" id="skFnum" placeholder="例：098-123-4567" style="width:100%"></label><button type="button" id="skFadd" title="FAX帳に登録">FAX帳に登録</button><button type="button" id="skFdel" title="選択中の登録を削除">削除</button></div>
+      <p class="muted" id="skFaddr">宛先：（番号を入れると表示されます）</p>
+    </div>
+    <label class="f">件名<input type="text" id="skSub" value="${esc(last.sub||fname.replace(/\.pdf$/i,''))}" style="width:100%"></label>
+    <div class="row" style="gap:6px;align-items:center"><span>本文</span><select id="skSnip" style="flex:1"><option value="">定型文を入れる…</option>${snips.map((x,i)=>`<option value="${i}">${esc(x.name||x.text.slice(0,20))}</option>`).join('')}</select></div>
+    <textarea id="skBody" rows="6" style="width:100%">${esc(last.body||'')}</textarea>
+    <label class="f">添付ファイル名<input type="text" id="skFn" value="${esc(fname)}" style="width:100%"></label>
+    <p class="muted">送信は、このあと開くGmailの画面で内容を確認して「送信」を押すまで行われません。</p>`;
+  const ok=await dialog({title:'外部へ送信',wide:true,ok:'PDFを作って確認する',body,onOpen:()=>{
+    const kind=()=>document.querySelector('input[name=sk]:checked').value;
+    const upd=()=>{$$('.dest').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked));$('#skMail').hidden=kind()!=='mail';$('#skFax').hidden=kind()!=='fax';};
+    $$('input[name=sk]').forEach(r=>r.onchange=upd);if(last.kind==='fax'){document.querySelector('input[name=sk][value=fax]').checked=true;}upd();
+    const addr=()=>{const a=faxAddr($('#skFnum').value);$('#skFaddr').textContent='宛先：'+(a||'（番号を入れると表示されます）');};
+    $('#skFnum').oninput=addr;
+    $('#skBook').onchange=()=>{const f=loadFax()[+$('#skBook').value];if(f){$('#skFname').value=f.name;$('#skFnum').value=f.num;addr();}};
+    $('#skFadd').onclick=()=>{const name=$('#skFname').value.trim(),num=$('#skFnum').value.trim();if(!name||!faxAddr(num)){msg('送付先名とFAX番号を入れてください');return;}const a=loadFax().filter(f=>f.num.replace(/[^0-9]/g,'')!==num.replace(/[^0-9]/g,''));a.push({name,num});a.sort((x,y)=>x.name.localeCompare(y.name,'ja'));saveFax(a);$('#skBook').innerHTML=faxOpts();$('#skBook').value=String(a.findIndex(f=>f.num===num));msg('FAX帳に登録しました');};
+    $('#skFdel').onclick=()=>{const i=+$('#skBook').value;if(isNaN(i)||$('#skBook').value==='')return;const a=loadFax();a.splice(i,1);saveFax(a);$('#skBook').innerHTML=faxOpts();msg('FAX帳から削除しました');};
+    $('#skSnip').onchange=()=>{const x=loadSnips()[+$('#skSnip').value];if(x){const ta=$('#skBody');ta.value=(ta.value?ta.value.replace(/\s*$/,'')+'\n':'')+expandSnippet(x.text);}$('#skSnip').value='';};
+  }});
+  if(!ok)return;
+  const kind=document.querySelector('input[name=sk]:checked').value;
+  let to,label;
+  if(kind==='mail'){to=$('#skTo').value.trim();if(!/@/.test(to)){msg('宛先メールアドレスを入れてください');return;}label='メール：'+to;}
+  else{to=faxAddr($('#skFnum').value);if(!to){msg('FAX番号が正しくありません');return;}label=`FAX：${$('#skFname').value||''} ${$('#skFnum').value}（${to}）`;}
+  const subject=$('#skSub').value.trim()||'書類送付';const bodyTxt=$('#skBody').value;const fn=($('#skFn').value||fname).replace(/\.pdf$/i,'')+'.pdf';
+  try{localStorage.setItem(SEND_KEY,JSON.stringify({kind,to:kind==='mail'?to:last.to,sub:subject,body:bodyTxt}));}catch(e){}
+  busy(true,'PDFを作成中…');
+  try{const bytes=await buildPdf(state.pages.map((_,i)=>i));busy(false);
+    const ok2=await dialog({title:'この内容で下書きを作ります',wide:true,ok:'Gmailの下書きを作る',body:`${await previewHtml(bytes)}<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:12px"><span class="muted">送り先</span><span>${esc(label)}</span><span class="muted">件名</span><span>${esc(subject)}</span><span class="muted">添付</span><span>${esc(fn)}　${(bytes.length/1024).toFixed(0)} KB・${state.pages.length}ページ</span></div>`});
+    if(!ok2){msg('送信を取りやめました');return;}
+    busy(true,'Gmailの下書きを作成中…');
+    const d=await createDraft(buildMime({to,subject,body:bodyTxt,fname:fn,bytes}));busy(false);
+    const mid=d&&d.message&&d.message.id;const url=mid?`https://mail.google.com/mail/u/0/#drafts?compose=${mid}`:'https://mail.google.com/mail/u/0/#drafts';
+    await dialog({title:'下書きができました',ok:'閉じる',cancel:null,body:`<p>Gmailの下書きにPDFを添付しました。下のボタンでGmailを開き、内容を確認して<b>「送信」</b>を押してください。</p><p><a href="${url}" target="_blank" rel="noopener"><button type="button" class="accent">Gmailで下書きを開く</button></a></p><p class="muted">${kind==='fax'?'eFaxに登録してある送信用メールアドレス（自分のGmail）から送る必要があります。':'送信後の控えはGmailの「送信済み」に残ります。'}</p>`});
+  }catch(e){console.error(e);busy(false);await dialog({title:'下書きを作れませんでした',body:`<p>${esc((e&&e.message)||e)}</p><p class="muted">初回は「Gmailの下書き作成」の許可画面が出ます。許可しなかった場合はもう一度お試しください。</p>`,cancel:null});}
+  busy(false);
+}
 // ---------- ページを整理（Acrobatの「ページを整理」相当） ----------
 const orgSel=new Set();let orgLast=-1;
 function openOrganize(){if(!state.pages.length)return;document.activeElement&&document.activeElement.blur();orgSel.clear();if(state.cur>=0)orgSel.add(state.pages[state.cur].id);$('#org').hidden=false;renderOrg();}
@@ -1285,7 +1371,7 @@ $('#fileIn').onchange=()=>{openFiles(Array.from($('#fileIn').files),$('#fileIn')
 const pick=append=>{$('#fileIn').dataset.append=append?'1':'0';$('#fileIn').click();};
 $('#btnOpen').onclick=()=>pick(false);$('#btnOpen2').onclick=()=>pick(false);$('#btnAdd').onclick=()=>pick(true);
 $('#btnSample').onclick=makeSample;$('#btnBlank').onclick=addBlank;
-$('#btnSave').onclick=saveAll;$('#btnSaveSel').onclick=openOrganize;
+$('#btnSave').onclick=saveAll;$('#btnSend').onclick=sendDialog;$('#btnSaveSel').onclick=openOrganize;
 $('#btnUndo').onclick=undo;$('#btnUndo').disabled=true;
 // ---------- 文字認識（OCR）：Tesseract をブラウザ内で動かす。画像は外に送らない ----------
 let ocrWorker=null;
