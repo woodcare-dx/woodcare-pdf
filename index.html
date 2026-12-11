@@ -755,7 +755,9 @@ ov.addEventListener('pointerdown',async ev=>{
     pushHistory();const cell=cellAt(lineCache.get(pg.id)||await detectLines(pg),x,y);showCellHint(null);const sz=picked.size||s.size;
     let it;if(cell&&lines.length===1){const pad=Math.min(2,cell.h*0.1);const size=Math.max(6,Math.min(sz,(cell.h-pad*2)/1.3,(cell.w-pad*2)/(longest*1.05)));it={id:nextId++,type:'text',x:cell.x+pad,y:cell.y+pad,w:cell.w-pad*2,h:cell.h-pad*2,text:txt,size,color:s.color,bold:!!picked.bold,cell:true};}
     else{const w=Math.min(pg.w-x-4,Math.max(80,longest*sz*1.05+6));it={id:nextId++,type:'text',x,y,w,h:sz*1.3*lines.length+4,text:txt,size:sz,color:s.color,bold:!!picked.bold};}
-    pg.items.push(it);setTool('select');state.sel=it.id;renderOverlay();return;}
+    pg.items.push(it);
+    if(/\{QR\}/.test(picked.text)){const src=userQr();if(!src){msg('LINE WORKS のQRコードが未登録です。定型文の画面の「QRを登録」から登録してください');}else{const sz=Math.max(40,Math.min(90,(picked.size||12)*7));const qi={id:nextId++,type:'image',x:it.x,y:it.y+it.h+2,w:sz,h:sz,src};pg.items.push(qi);}}
+    setTool('select');state.sel=it.id;renderOverlay();return;}
   if(t==='date'){pushHistory();const txt=fmtReiwa(new Date());const cell=cellAt(lineCache.get(pg.id)||await detectLines(pg),x,y);showCellHint(null);
     let it;if(cell){const pad=Math.min(2,cell.h*0.1);const size=Math.max(6,Math.min(s.size,(cell.h-pad*2)/1.3,(cell.w-pad*2)/(txt.length*1.05)));it={id:nextId++,type:'text',x:cell.x+pad,y:cell.y+pad,w:cell.w-pad*2,h:cell.h-pad*2,text:txt,size,color:s.color,bold:s.bold,cell:true};}
     else it={id:nextId++,type:'text',x,y,w:Math.max(80,txt.length*s.size*1.05),h:s.size*1.3,text:txt,size:s.size,color:s.color,bold:s.bold};
@@ -853,32 +855,41 @@ document.addEventListener('keydown',e=>{
 function fileToDataUrl(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);});}
 function loadImg(src){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=src;});}
 // ---------- 定型文（よく使う文）：このブラウザに登録。{担当者}{日付}{西暦日付} は置いたときに差し替わる ----------
-const SNIP_KEY='woodcare-pdf-snippets',USER_KEY='woodcare-pdf-user';
+const SNIP_KEY='woodcare-pdf-snippets',USER_KEY='woodcare-pdf-user',EMAIL_KEY='woodcare-pdf-email',QR_KEY='woodcare-pdf-lwqr';
+const OFFICE_TEL='050-1754-6337',OFFICE_FAX='098-993-5708';
 const SNIP_DEFAULT=[
   {name:'受領しました',text:'受領しました　{日付}',size:12},
   {name:'原本と相違ありません',text:'原本と相違ありません　{日付}\nウッドケア居宅介護支援事業所　{担当者}',size:11},
   {name:'担当者名',text:'{担当者}',size:12},
   {name:'担当ケアマネ',text:'担当介護支援専門員：{担当者}',size:11},
-  {name:'事業所名＋住所',text:'合同会社ウッドケア　ウッドケア居宅介護支援事業所\n〒904-1201 沖縄県国頭郡金武町字伊芸214番地\nFAX 098-993-5708',size:10},
+  {name:'事業所名＋住所',text:'合同会社ウッドケア　ウッドケア居宅介護支援事業所\n〒904-1202 沖縄県国頭郡金武町字伊芸214番地\nTEL {電話}　FAX {FAX}',size:10},
+  {name:'担当者の連絡先',text:'担当介護支援専門員：{担当者}\nTEL {電話}　FAX {FAX}\nメール {メール}',size:10},
+  {name:'LINE WORKS QR（名前つき）',text:'{担当者}　LINE WORKS\n{QR}',size:10},
   {name:'今日の日付（西暦）',text:'{西暦日付}',size:12},
 ];
 function loadSnips(){try{const a=JSON.parse(localStorage.getItem(SNIP_KEY)||'null');return Array.isArray(a)?a:SNIP_DEFAULT.map(x=>({...x}));}catch(e){return SNIP_DEFAULT.map(x=>({...x}));}}
 function saveSnips(a){try{localStorage.setItem(SNIP_KEY,JSON.stringify(a));}catch(e){}}
 function userName(){return localStorage.getItem(USER_KEY)||'';}
-function expandSnippet(t){const d=new Date();const pad=n=>String(n).padStart(2,'0');return t.replace(/\{担当者\}/g,userName()||'（担当者名が未設定）').replace(/\{日付\}/g,fmtReiwa(d)).replace(/\{西暦日付\}/g,`${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())}`);}
+function userEmail(){return localStorage.getItem(EMAIL_KEY)||'';}
+function userQr(){return localStorage.getItem(QR_KEY)||'';}
+function expandSnippet(t){const d=new Date();const pad=n=>String(n).padStart(2,'0');return t.replace(/\{QR\}\n?/g,'').replace(/\{担当者\}/g,userName()||'（担当者名が未設定）').replace(/\{メール\}/g,userEmail()||'（メールが未設定）').replace(/\{電話\}/g,OFFICE_TEL).replace(/\{FAX\}/g,OFFICE_FAX).replace(/\{日付\}/g,fmtReiwa(d)).replace(/\{西暦日付\}/g,`${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())}`);}
 async function pickSnippet(){
   let snips=loadSnips();let sel=0;let result=null;
   const esc=t=>t.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const listHtml=()=>snips.map((sn,i)=>`<label class="snip${i===sel?' on':''}" data-i="${i}"><b>${esc(sn.name)}</b><span>${esc(expandSnippet(sn.text)).replace(/\n/g,'<br>')}</span></label>`).join('')||'<p class="muted">定型文がありません。「追加」で作れます。</p>';
   const ok=await dialog({title:'定型文を置く',wide:true,ok:'この文を置く',body:`
     <div class="row" style="align-items:center;gap:6px"><span class="muted">担当者名</span><input type="text" id="snUser" value="${esc(userName())}" placeholder="例：伊藝 勉" style="flex:1"><span class="muted" style="font-size:11px">{担当者} に入る名前。ドライブから開くとGoogleアカウント名が自動で入ります</span></div>
+    <div class="row" style="align-items:center;gap:6px"><span class="muted">メール</span><input type="text" id="snMail" value="${esc(userEmail())}" placeholder="例：xxxx@woodcare7.com" style="flex:1"><span class="muted">LINE WORKS QR</span><img id="snQr" src="${userQr()}" alt="" style="height:34px;${userQr()?'':'display:none'}"><button type="button" id="snQrBtn">${userQr()?'QRを変更':'QRを登録'}</button><input type="file" id="snQrIn" accept="image/*" hidden></div>
     <div class="snips" id="snList">${listHtml()}</div>
     <div class="row"><button type="button" id="snAdd">追加</button><button type="button" id="snEdit">編集</button><button type="button" id="snDel">削除</button><span class="sp"></span><button type="button" id="snReset" title="最初の6件に戻す">初期化</button></div>
-    <p class="muted" style="font-size:11px">文の中に {担当者}{日付}{西暦日付} と書くと、置いたときに差し替わります。登録はこのパソコンのこのブラウザにだけ保存されます。</p>`,
+    <p class="muted" style="font-size:11px">文の中に {担当者}{メール}{電話}{FAX}{日付}{西暦日付} と書くと、置いたときに差し替わります。{QR} と書くと自分のLINE WORKS QRコードの画像が文の下に置かれます。登録はこのパソコンのこのブラウザにだけ保存されます。</p>`,
     onOpen:()=>{
       const list=$('#snList');const redraw=()=>{list.innerHTML=listHtml();bind();};
       const bind=()=>{$$('#snList .snip').forEach(l=>{l.onclick=()=>{sel=+l.dataset.i;$$('#snList .snip').forEach(x=>x.classList.remove('on'));l.classList.add('on');};l.ondblclick=()=>{sel=+l.dataset.i;$('#mOk').click();};});};bind();
       $('#snUser').oninput=()=>{localStorage.setItem(USER_KEY,$('#snUser').value.trim());redraw();};
+      $('#snMail').oninput=()=>{localStorage.setItem(EMAIL_KEY,$('#snMail').value.trim());redraw();};
+      $('#snQrBtn').onclick=()=>$('#snQrIn').click();
+      $('#snQrIn').onchange=async()=>{const f=$('#snQrIn').files[0];if(!f)return;const src=await fileToDataUrl(f);const im=await loadImg(src);const c=document.createElement('canvas');const S=Math.min(600,Math.max(im.width,im.height));c.width=Math.round(im.width*S/Math.max(im.width,im.height));c.height=Math.round(im.height*S/Math.max(im.width,im.height));c.getContext('2d').drawImage(im,0,0,c.width,c.height);try{localStorage.setItem(QR_KEY,c.toDataURL('image/png'));}catch(e){msg('画像が大きすぎて保存できません');return;}$('#snQr').src=userQr();$('#snQr').style.display='';$('#snQrBtn').textContent='QRを変更';msg('LINE WORKS のQRコードを登録しました');};
       const edit=async(sn)=>{const name=prompt('名前（一覧に出る見出し）',sn?sn.name:'');if(name===null)return null;const text=prompt('本文（改行は \\n と書く。{担当者}{日付} が使える）',sn?sn.text.replace(/\n/g,'\\n'):'');if(text===null)return null;const size=+(prompt('文字の大きさ（pt）',sn?sn.size||12:12)||12);return {name:name||'定型文',text:text.replace(/\\n/g,'\n'),size};};
       $('#snAdd').onclick=async()=>{const sn=await edit(null);if(!sn)return;snips.push(sn);sel=snips.length-1;saveSnips(snips);redraw();};
       $('#snEdit').onclick=async()=>{if(!snips[sel])return;const sn=await edit(snips[sel]);if(!sn)return;snips[sel]=sn;saveSnips(snips);redraw();};
@@ -1129,7 +1140,8 @@ async function driveOpen(id){
     const meta=await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=name,parents,mimeType,driveId&supportsAllDrives=true`)).json();
     if(meta.mimeType!=='application/pdf')throw new Error(`PDFではありません（${meta.mimeType}）`);
     const bytes=new Uint8Array(await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`)).arrayBuffer());
-    driveFetch('https://www.googleapis.com/oauth2/v3/userinfo').then(r=>r.json()).then(u=>{if(u&&u.name){localStorage.setItem(USER_KEY,u.name);}}).catch(()=>{});
+    driveFetch('https://www.googleapis.com/oauth2/v3/userinfo').then(r=>r.json()).then(u=>{if(u&&u.name){localStorage.setItem(USER_KEY,u.name);}if(u&&u.email){localStorage.setItem(EMAIL_KEY,u.email);}}).catch(()=>{});
+    driveFetch('https://gmail.googleapis.com/gmail/v1/users/me/profile').then(r=>r.json()).then(u=>{if(u&&u.emailAddress)localStorage.setItem(EMAIL_KEY,u.emailAddress);}).catch(()=>{});
     drive.fileId=id;drive.name=meta.name;drive.parents=meta.parents||[];drive.driveId=meta.driveId||null;
     await openFiles([new File([bytes],meta.name,{type:'application/pdf'})],false);
     state.renamed=false;showDocName();msg(`ドライブの「${meta.name}」を開きました`);
