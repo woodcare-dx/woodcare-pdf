@@ -1082,8 +1082,9 @@ function parseRange(s,n){const set=new Set();for(const part of s.split(/[,、\s]
 // ---------- Google Drive 連携 ----------
 // ドライブの「アプリで開く」は ?state={"ids":[...],"action":"open"} を付けてこのページを開く。
 const DRIVE_CLIENT_ID=window.WOODCARE_DRIVE_CLIENT_ID||''; // Google Cloud の OAuth クライアントID（ウェブ アプリケーション）
-const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/gmail.compose';
+const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly';
 const GMAIL_SCOPE='https://www.googleapis.com/auth/gmail.compose';
+const CONTACT_SCOPES=['https://www.googleapis.com/auth/contacts.readonly','https://www.googleapis.com/auth/contacts.other.readonly','https://www.googleapis.com/auth/directory.readonly'];
 const PICKER_KEY=window.WOODCARE_PICKER_KEY||'';const APP_ID=window.WOODCARE_APP_ID||'';
 const drive={token:null,fileId:null,name:'',parents:[],exp:0,driveId:null,hint:null,target:null};
 const RS_KEY='woodcare-pdf-redirect';
@@ -1232,11 +1233,32 @@ function buildMime({to,subject,body,fname,bytes}){
     `Content-Type: application/pdf; name="${mimeWord(fname)}"`,`Content-Disposition: attachment; filename="${mimeWord(fname)}"`,'Content-Transfer-Encoding: base64','',b64bytes(bytes).replace(/.{76}/g,'$&\r\n'),`--${bd}--`];
   return lines.join('\r\n');
 }
-async function ensureGmailScope(){
+async function ensureScopes(need){
+  // 以前の許可に足りないものがあるときは、許可画面をもう一度出す
   const t=await driveToken();
-  try{const r=await fetch('https://www.googleapis.com/oauth2/v3/tokeninfo?access_token='+encodeURIComponent(t));const j=await r.json();if(j&&j.scope&&j.scope.split(' ').includes(GMAIL_SCOPE))return t;}catch(e){}
+  try{const r=await fetch('https://www.googleapis.com/oauth2/v3/tokeninfo?access_token='+encodeURIComponent(t));const j=await r.json();const have=(j&&j.scope||'').split(' ');if(need.every(x=>have.includes(x)))return t;}catch(e){}
   drive.token=null;try{localStorage.removeItem(TOK_KEY);}catch(e){}
   return driveToken();
+}
+const ensureGmailScope=()=>ensureScopes([GMAIL_SCOPE]);
+// Googleの連絡先・その他の連絡先（やり取りした相手）・社内ディレクトリを名前で検索
+const PF='names,emailAddresses,phoneNumbers,organizations';
+function peopleToRows(arr){const out=[];(arr||[]).forEach(p=>{const n=(p.names&&p.names[0]&&p.names[0].displayName)||'';const org=(p.organizations&&p.organizations[0]&&p.organizations[0].name)||'';
+  const name=n||org||(p.emailAddresses&&p.emailAddresses[0]&&p.emailAddresses[0].value)||'';if(!name)return;
+  const label=org&&n?`${n}（${org}）`:name;
+  (p.emailAddresses||[]).forEach(e=>out.push({name:label,email:e.value,fax:'',g:1}));
+  (p.phoneNumbers||[]).forEach(ph=>{const ty=(ph.type||ph.formattedType||'').toLowerCase();out.push({name:label+(/fax/.test(ty)?'':'（'+(ph.formattedType||ph.type||'電話')+'）'),email:'',fax:ph.value,g:1,isFax:/fax/.test(ty)});});});return out;}
+let gcWarm=false;
+async function googleSearch(q){
+  if(!q)return [];
+  await ensureScopes(CONTACT_SCOPES);
+  const qs='query='+encodeURIComponent(q)+'&pageSize=10&readMask='+PF;
+  if(!gcWarm){gcWarm=true;try{await Promise.all([driveFetch('https://people.googleapis.com/v1/people:searchContacts?query=&readMask=names'),driveFetch('https://people.googleapis.com/v1/otherContacts:search?query=&readMask=names')]);}catch(e){}}
+  const calls=[driveFetch('https://people.googleapis.com/v1/people:searchContacts?'+qs).then(r=>r.json()).then(j=>(j.results||[]).map(x=>x.person)),
+    driveFetch('https://people.googleapis.com/v1/otherContacts:search?'+qs.replace(PF,'names,emailAddresses,phoneNumbers')).then(r=>r.json()).then(j=>(j.results||[]).map(x=>x.person)),
+    driveFetch('https://people.googleapis.com/v1/people:searchDirectoryPeople?query='+encodeURIComponent(q)+'&pageSize=10&readMask='+PF+'&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_CONTACT').then(r=>r.json()).then(j=>j.people||[])];
+  const res=await Promise.allSettled(calls);const rows=[];res.forEach(r=>{if(r.status==='fulfilled')rows.push(...peopleToRows(r.value));else console.warn(r.reason);});
+  const seen=new Set();return rows.filter(r=>{const k=r.email||r.fax;if(seen.has(k))return false;seen.add(k);return true;});
 }
 async function createDraft(mime){
   await ensureGmailScope();
@@ -1275,12 +1297,17 @@ async function sendDialog(){
     const kind=()=>document.querySelector('input[name=sk]:checked').value;
     const addr=()=>{const a=faxAddr($('#skFnum').value);$('#skFaddr').textContent='宛先：'+(a||'（番号を入れると表示されます）');};
     const norm=t=>String(t||'').toLowerCase().replace(/[\s　\-－‐()（）]/g,'');
-    const hits=()=>{const q=norm($('#skQ').value);const box=$('#skHits');const k=kind();
+    let gRows=[],gTimer=null,gSeq=0;
+    const render=()=>{const q=norm($('#skQ').value);const box=$('#skHits');const k=kind();
       const a=loadBook().map((c,i)=>({...c,i})).filter(c=>(k==='mail'?c.email:c.fax)&&(!q||norm(c.name).includes(q)||norm(c.email).includes(q)||norm(c.fax).includes(q)));
-      if(!a.length){box.hidden=true;return;}
-      box.innerHTML=a.slice(0,30).map(c=>`<div class="hit" data-i="${c.i}" style="display:flex;justify-content:space-between;gap:8px;padding:5px 10px;cursor:pointer;border-bottom:1px solid var(--line)"><span><b>${esc(c.name)}</b>　<span class="muted">${esc(k==='mail'?c.email:c.fax)}</span></span><button type="button" data-del="${c.i}" title="宛先帳から削除" style="padding:0 6px">×</button></div>`).join('');box.hidden=false;
-      box.querySelectorAll('.hit').forEach(h=>h.onclick=e=>{if(e.target.dataset.del!==undefined){e.stopPropagation();const b=loadBook();b.splice(+e.target.dataset.del,1);saveBook(b);hits();msg('宛先帳から削除しました');return;}
-        const c=loadBook()[+h.dataset.i];if(!c)return;if(kind()==='mail'){$('#skTo').value=c.email;$('#skMname').value=c.name;}else{$('#skFname').value=c.name;$('#skFnum').value=c.fax;addr();}box.hidden=true;$('#skQ').value=c.name;});};
+      const g=q?gRows.filter(c=>k==='mail'?c.email:c.fax).sort((x,y)=>(y.isFax?1:0)-(x.isFax?1:0)):[];
+      if(!a.length&&!g.length){box.hidden=true;return;}
+      const row=(c,extra)=>`<div class="hit" ${extra} style="display:flex;justify-content:space-between;gap:8px;padding:5px 10px;cursor:pointer;border-bottom:1px solid var(--line)"><span><b>${esc(c.name)}</b>　<span class="muted">${esc(k==='mail'?c.email:c.fax)}</span></span>${c.i!==undefined?`<button type="button" data-del="${c.i}" title="宛先帳から削除" style="padding:0 6px">×</button>`:'<span class="muted" style="font-size:11px">Google</span>'}</div>`;
+      box.innerHTML=(a.length?`<div class="muted" style="padding:3px 10px;font-size:11px">宛先帳</div>`:'')+a.slice(0,30).map(c=>row(c,`data-i="${c.i}"`)).join('')+(g.length?`<div class="muted" style="padding:3px 10px;font-size:11px">Googleの連絡先</div>`:'')+g.slice(0,30).map((c,j)=>row(c,`data-g="${j}"`)).join('');box.hidden=false;
+      box.querySelectorAll('.hit').forEach(h=>h.onclick=e=>{if(e.target.dataset.del!==undefined){e.stopPropagation();const b=loadBook();b.splice(+e.target.dataset.del,1);saveBook(b);render();msg('宛先帳から削除しました');return;}
+        const c=h.dataset.g!==undefined?g[+h.dataset.g]:loadBook()[+h.dataset.i];if(!c)return;if(kind()==='mail'){$('#skTo').value=c.email;$('#skMname').value=c.name;}else{$('#skFname').value=c.name;$('#skFnum').value=c.fax;addr();}box.hidden=true;$('#skQ').value=c.name;});};
+    const hits=()=>{render();clearTimeout(gTimer);const q=$('#skQ').value.trim();if(!q){gRows=[];return;}
+      gTimer=setTimeout(async()=>{const seq=++gSeq;try{const r=await googleSearch(q);if(seq!==gSeq)return;gRows=r;render();}catch(e){console.warn(e);}},350);};
     const upd=()=>{$$('.dest').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked));$('#skMail').hidden=kind()!=='mail';$('#skFax').hidden=kind()!=='fax';$('#skHits').hidden=true;};
     $$('input[name=sk]').forEach(r=>r.onchange=upd);if(last.kind==='fax'){document.querySelector('input[name=sk][value=fax]').checked=true;}upd();
     $('#skQ').oninput=hits;$('#skQ').onfocus=hits;
