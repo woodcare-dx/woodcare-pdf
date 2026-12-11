@@ -393,7 +393,7 @@ async function openFiles(files,append){
   if(!files.length)return;
   busy(true,'読み込み中…');
   try{
-    if(!append){state.sources=[];state.pages=[];state.cur=-1;state.history=[];state.docName='';state.sel=null;thumbCache.clear();lineCache.clear();$('#btnUndo').disabled=true;}
+    if(!append){state.sources=[];state.pages=[];state.cur=-1;state.history=[];state.docName='';state.sel=null;state.localHandle=null;thumbCache.clear();lineCache.clear();$('#btnUndo').disabled=true;}
     for(const f of files){
       const bytes=new Uint8Array(await f.arrayBuffer());
       let pdf=null,password;
@@ -1178,6 +1178,7 @@ async function driveUpload(bytes,name,overwrite){
   catch(e){if(!drive.parents.length)throw e;await make(undefined);return {name,where:'同じフォルダに置く権限がなかったため、マイドライブ直下に保存しました'};}
 }
 async function deliver(bytes,name,mode){
+  if(mode==='localover'&&state.localHandle){busy(true,'上書き保存中…');try{const h=state.localHandle;if(h.requestPermission&&await h.requestPermission({mode:'readwrite'})!=='granted')throw new Error('書き込みが許可されませんでした');const w=await h.createWritable();await w.write(bytes);await w.close();msg(`上書き保存しました：${h.name}（${(bytes.length/1024).toFixed(0)} KB）`);return;}catch(e){msg('上書きできませんでした：'+(e.message||e)+'　→ ダウンロードします');mode='local';}}
   if(mode==='drive'||mode==='overwrite'){
     busy(true,'ドライブに保存中…');
     const r=await driveUpload(bytes,name,mode==='overwrite');
@@ -1192,7 +1193,7 @@ function baseName(){return (state.docName||'document').replace(/\.pdf$/i,'');}
 // 左上のファイル名表示。クリックでその場で書き換えられる
 function showDocName(){
   const d=$('#docname');if(!state.docName){d.textContent='';return;}
-  d.innerHTML=`${drive.fileId?'<span class="src">ドライブ</span>':''}<span class="nm"></span>${state.sources.length>1?`<span class="src">ほか${state.sources.length-1}件を結合</span>`:''}<span class="src">✎</span>`;
+  d.innerHTML=`${drive.fileId?'<span class="src">ドライブ</span>':state.localHandle?'<span class="src">このPC</span>':''}<span class="nm"></span>${state.sources.length>1?`<span class="src">ほか${state.sources.length-1}件を結合</span>`:''}<span class="src">✎</span>`;
   d.querySelector('.nm').textContent=state.docName;
   d.onclick=()=>{
     const inp=document.createElement('input');inp.type='text';inp.value=baseName();d.replaceWith(inp);inp.id='docname';inp.focus();inp.select();
@@ -1204,15 +1205,16 @@ function showDocName(){
 async function saveAll(){
   if(!state.pages.length)return;
   document.activeElement&&document.activeElement.blur();
-  const dv=!!drive.fileId;const canDrive=driveReady();
+  const dv=!!drive.fileId;const canDrive=driveReady();const lh=!dv&&state.localHandle;
   const opts=[];
+  if(lh)opts.push(['localover','元のファイルを上書き保存（このパソコン）','開いたPDFをそのまま書き換えます']);
   if(dv){opts.push(['overwrite','元のファイルを上書き保存','ドライブの同じファイルを更新します（版履歴から戻せます）']);opts.push(['drive','ドライブに別名で保存','元のファイルと同じフォルダに新しいファイルを作ります']);}
   if(dv||canDrive)opts.push(['pick','ドライブのフォルダを選んで保存','共有ドライブなど、別の場所に保存します']);
   opts.push(['local','このパソコンにダウンロード','']);
   const destHtml=opts.length>1?`<div class="dests">${opts.map((o,i)=>`<label class="dest${i===0?' on':''}"><input type="radio" name="dest" value="${o[0]}"${i===0?' checked':''}><b>${o[1]}</b>${o[2]?`<span>${o[2]}</span>`:''}</label>`).join('')}</div><div id="pickRow" class="row" hidden><button id="btnPick" type="button">フォルダを選ぶ…</button><span id="pickName" class="muted">${drive.target?drive.target.name:'未選択'}</span></div>`:'';
   const ok=await dialog({title:'PDFを保存',body:`${destHtml}<label class="f">ファイル名<input type="text" id="fn" value="${state.renamed?state.docName:baseName()+'_編集済み.pdf'}" style="width:100%"></label><p class="muted">全${state.pages.length}ページ。書き込みはPDFに焼き込まれます。${state.pages.some(p=>p.items.some(i=>i.type==='redact'))?'<br><b>墨消しのあるページは画像に変換され、覆った部分のデータは完全に削除されます。</b>':''}</p>`,ok:'保存',
     onOpen:()=>{const rs=$$('input[name=dest]');if(!rs.length)return;const val=()=>document.querySelector('input[name=dest]:checked').value;
-      const upd=()=>{const v=val();$$('.dest').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked));$('#fn').value=v==='overwrite'?(state.renamed?state.docName:drive.name):(state.renamed?state.docName:baseName()+'_編集済み.pdf');$('#fn').disabled=v==='overwrite';$('#pickRow').hidden=v!=='pick';};
+      const upd=()=>{const v=val();$$('.dest').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked));$('#fn').value=v==='overwrite'?(state.renamed?state.docName:drive.name):v==='localover'?state.localHandle.name:(state.renamed?state.docName:baseName()+'_編集済み.pdf');$('#fn').disabled=v==='overwrite'||v==='localover';$('#pickRow').hidden=v!=='pick';};
       rs.forEach(r=>r.onchange=upd);upd();
       $('#btnPick').onclick=async()=>{try{const f=await pickFolder();if(f){drive.target=f;$('#pickName').textContent=f.name;}}catch(e){$('#pickName').textContent='フォルダ選択を開けませんでした：'+(e.message||e);}};}});
   if(!ok)return;const dr=document.querySelector('input[name=dest]:checked');let mode=dr?dr.value:'local';
@@ -1220,7 +1222,7 @@ async function saveAll(){
   const fname=($('#fn').value||'document.pdf').replace(/\.pdf$/i,'')+'.pdf';
   busy(true,'PDFを作成中…');
   try{const bytes=await buildPdf(state.pages.map((_,i)=>i));busy(false);
-    const where=mode==='overwrite'?'元のファイルを上書き':mode==='drive'?(drive.target?`ドライブの「${drive.target.name}」`:'ドライブの同じフォルダ'):'このパソコン';
+    const where=mode==='overwrite'?'元のファイルを上書き':mode==='localover'?'このパソコンの元のファイルを上書き':mode==='drive'?(drive.target?`ドライブの「${drive.target.name}」`:'ドライブの同じフォルダ'):'このパソコン';
     const ok2=await dialog({title:'この内容で保存します',wide:true,body:`${await previewHtml(bytes)}<div class="kv" style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:12px"><span class="muted">保存先</span><span>${where}</span><span class="muted">ファイル名</span><span>${fname}</span><span class="muted">サイズ</span><span>${(bytes.length/1024).toFixed(0)} KB・${state.pages.length}ページ</span></div><p class="muted">上のプレビューは、実際に保存されるPDFをそのまま描いたものです。向きや書き込みがこのとおりでよければ「保存」を押してください。</p>`,ok:'保存',cancel:'戻る'});
     if(!ok2){msg('保存を取りやめました');return;}
     busy(true,'保存中…');await deliver(bytes,fname,mode);}
@@ -1523,6 +1525,10 @@ if(ds&&ds.ids&&ds.ids.length){
 }else{
   makeSample();
 }
+// ---------- PCローカル：オフライン対応・PDFのダブルクリックで開く ----------
+if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{});}
+if('launchQueue' in window){window.launchQueue.setConsumer(async lp=>{if(!lp.files||!lp.files.length)return;const files=[];for(const h of lp.files){try{files.push(await h.getFile());}catch(e){}}if(!files.length)return;drive.fileId=null;await openFiles(files,false);state.localHandle=lp.files.length===1?lp.files[0]:null;showDocName();msg('PCのファイルを開きました。保存すると元のファイルを上書きできます');});}
+window.addEventListener('offline',()=>msg('ネットが切れています。編集とPCへの保存はできますが、ドライブ・メール・連絡先は使えません'));
 })();
 </script>
 
