@@ -1217,9 +1217,11 @@ async function saveAll(){
 
 // ---------- 外部へ送信（メール／FAX） ----------
 // 送信そのものはGmailの画面で人が「送信」を押す。ここではPDFを添付した下書きを作るだけ。
-const FAX_KEY='woodcare-pdf-faxbook',SEND_KEY='woodcare-pdf-sendlast';
-function loadFax(){try{const a=JSON.parse(localStorage.getItem(FAX_KEY)||'[]');return Array.isArray(a)?a:[];}catch(e){return [];}}
-function saveFax(a){try{localStorage.setItem(FAX_KEY,JSON.stringify(a));}catch(e){}}
+const BOOK_KEY='woodcare-pdf-addrbook',FAX_KEY='woodcare-pdf-faxbook',SEND_KEY='woodcare-pdf-sendlast';
+function loadBook(){let a=[];try{a=JSON.parse(localStorage.getItem(BOOK_KEY)||'[]');if(!Array.isArray(a))a=[];}catch(e){a=[];}
+  try{const f=JSON.parse(localStorage.getItem(FAX_KEY)||'[]');if(Array.isArray(f)&&f.length){f.forEach(x=>a.push({name:x.name,fax:x.num,email:''}));localStorage.removeItem(FAX_KEY);saveBook(a);}}catch(e){}
+  return a;}
+function saveBook(a){try{localStorage.setItem(BOOK_KEY,JSON.stringify(a));}catch(e){}}
 function faxAddr(num){const d=String(num||'').replace(/[^0-9]/g,'');if(d.length<9)return '';return '81'+d.replace(/^0/,'')+'@efaxsend.com';}
 function b64utf8(str){return btoa(unescape(encodeURIComponent(str)));}
 function b64bytes(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s);}
@@ -1231,7 +1233,6 @@ function buildMime({to,subject,body,fname,bytes}){
   return lines.join('\r\n');
 }
 async function ensureGmailScope(){
-  // 以前の許可にGmailが含まれていないときは、許可画面をもう一度出す
   const t=await driveToken();
   try{const r=await fetch('https://www.googleapis.com/oauth2/v3/tokeninfo?access_token='+encodeURIComponent(t));const j=await r.json();if(j&&j.scope&&j.scope.split(' ').includes(GMAIL_SCOPE))return t;}catch(e){}
   drive.token=null;try{localStorage.removeItem(TOK_KEY);}catch(e){}
@@ -1248,20 +1249,21 @@ async function sendDialog(){
   document.activeElement&&document.activeElement.blur();
   if(!driveReady()){await dialog({title:'送信できません',body:'<p>Googleログインの部品が読み込めていません（ネット未接続の可能性）。</p>',cancel:null});return;}
   const last=(()=>{try{return JSON.parse(localStorage.getItem(SEND_KEY)||'{}');}catch(e){return {};}})();
-  const snips=loadSnips();const fax=loadFax();
+  const snips=loadSnips();
   const fname=(state.renamed?state.docName:baseName()+'.pdf').replace(/\.pdf$/i,'')+'.pdf';
   const esc=t=>String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
-  const faxOpts=()=>'<option value="">（FAX帳から選ぶ）</option>'+loadFax().map((f,i)=>`<option value="${i}">${esc(f.name)}　${esc(f.num)}</option>`).join('');
   const body=`<div class="dests">
     <label class="dest on"><input type="radio" name="sk" value="mail" checked><b>メールで送る</b><span>PDFを添付したGmailの下書きを作り、Gmailの画面で確認してから送信します</span></label>
     <label class="dest"><input type="radio" name="sk" value="fax"><b>FAXで送る（eFax）</b><span>FAX番号あてのメール下書きを作ります。eFaxがFAXとして届けます</span></label></div>
+    <label class="f">宛先帳から探す<input type="text" id="skQ" placeholder="名前・事業所名の一部を入力（例：病院、山田）" style="width:100%" autocomplete="off"></label>
+    <div id="skHits" style="max-height:140px;overflow:auto;border:1px solid var(--line);border-radius:6px;margin:-4px 0 8px" hidden></div>
     <div id="skMail">
-      <label class="f">宛先メールアドレス<input type="text" id="skTo" value="${esc(last.to)}" placeholder="例：example@example.jp（複数はカンマ区切り）" style="width:100%"></label>
+      <div class="row" style="gap:6px;align-items:end"><label class="f" style="flex:1">宛先メールアドレス<input type="text" id="skTo" value="${esc(last.to)}" placeholder="例：example@example.jp（複数はカンマ区切り）" style="width:100%"></label>
+      <label class="f" style="width:38%">相手の名前（宛先帳に登録用）<input type="text" id="skMname" placeholder="例：○○病院 地域連携室" style="width:100%"></label><button type="button" id="skMadd">宛先帳に登録</button></div>
     </div>
     <div id="skFax" hidden>
-      <label class="f">送付先（FAX帳）<select id="skBook" style="width:100%">${faxOpts()}</select></label>
       <div class="row" style="gap:6px;align-items:end"><label class="f" style="flex:1">送付先名<input type="text" id="skFname" placeholder="例：○○病院 地域連携室" style="width:100%"></label>
-      <label class="f" style="flex:1">FAX番号<input type="text" id="skFnum" placeholder="例：098-123-4567" style="width:100%"></label><button type="button" id="skFadd" title="FAX帳に登録">FAX帳に登録</button><button type="button" id="skFdel" title="選択中の登録を削除">削除</button></div>
+      <label class="f" style="flex:1">FAX番号<input type="text" id="skFnum" placeholder="例：098-123-4567" style="width:100%"></label><button type="button" id="skFadd">宛先帳に登録</button></div>
       <p class="muted" id="skFaddr">宛先：（番号を入れると表示されます）</p>
     </div>
     <label class="f">件名<input type="text" id="skSub" value="${esc(last.sub||fname.replace(/\.pdf$/i,''))}" style="width:100%"></label>
@@ -1271,19 +1273,29 @@ async function sendDialog(){
     <p class="muted">送信は、このあと開くGmailの画面で内容を確認して「送信」を押すまで行われません。</p>`;
   const ok=await dialog({title:'外部へ送信',wide:true,ok:'PDFを作って確認する',body,onOpen:()=>{
     const kind=()=>document.querySelector('input[name=sk]:checked').value;
-    const upd=()=>{$$('.dest').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked));$('#skMail').hidden=kind()!=='mail';$('#skFax').hidden=kind()!=='fax';};
-    $$('input[name=sk]').forEach(r=>r.onchange=upd);if(last.kind==='fax'){document.querySelector('input[name=sk][value=fax]').checked=true;}upd();
     const addr=()=>{const a=faxAddr($('#skFnum').value);$('#skFaddr').textContent='宛先：'+(a||'（番号を入れると表示されます）');};
+    const norm=t=>String(t||'').toLowerCase().replace(/[\s　\-－‐()（）]/g,'');
+    const hits=()=>{const q=norm($('#skQ').value);const box=$('#skHits');const k=kind();
+      const a=loadBook().map((c,i)=>({...c,i})).filter(c=>(k==='mail'?c.email:c.fax)&&(!q||norm(c.name).includes(q)||norm(c.email).includes(q)||norm(c.fax).includes(q)));
+      if(!a.length){box.hidden=true;return;}
+      box.innerHTML=a.slice(0,30).map(c=>`<div class="hit" data-i="${c.i}" style="display:flex;justify-content:space-between;gap:8px;padding:5px 10px;cursor:pointer;border-bottom:1px solid var(--line)"><span><b>${esc(c.name)}</b>　<span class="muted">${esc(k==='mail'?c.email:c.fax)}</span></span><button type="button" data-del="${c.i}" title="宛先帳から削除" style="padding:0 6px">×</button></div>`).join('');box.hidden=false;
+      box.querySelectorAll('.hit').forEach(h=>h.onclick=e=>{if(e.target.dataset.del!==undefined){e.stopPropagation();const b=loadBook();b.splice(+e.target.dataset.del,1);saveBook(b);hits();msg('宛先帳から削除しました');return;}
+        const c=loadBook()[+h.dataset.i];if(!c)return;if(kind()==='mail'){$('#skTo').value=c.email;$('#skMname').value=c.name;}else{$('#skFname').value=c.name;$('#skFnum').value=c.fax;addr();}box.hidden=true;$('#skQ').value=c.name;});};
+    const upd=()=>{$$('.dest').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked));$('#skMail').hidden=kind()!=='mail';$('#skFax').hidden=kind()!=='fax';$('#skHits').hidden=true;};
+    $$('input[name=sk]').forEach(r=>r.onchange=upd);if(last.kind==='fax'){document.querySelector('input[name=sk][value=fax]').checked=true;}upd();
+    $('#skQ').oninput=hits;$('#skQ').onfocus=hits;
     $('#skFnum').oninput=addr;
-    $('#skBook').onchange=()=>{const f=loadFax()[+$('#skBook').value];if(f){$('#skFname').value=f.name;$('#skFnum').value=f.num;addr();}};
-    $('#skFadd').onclick=()=>{const name=$('#skFname').value.trim(),num=$('#skFnum').value.trim();if(!name||!faxAddr(num)){msg('送付先名とFAX番号を入れてください');return;}const a=loadFax().filter(f=>f.num.replace(/[^0-9]/g,'')!==num.replace(/[^0-9]/g,''));a.push({name,num});a.sort((x,y)=>x.name.localeCompare(y.name,'ja'));saveFax(a);$('#skBook').innerHTML=faxOpts();$('#skBook').value=String(a.findIndex(f=>f.num===num));msg('FAX帳に登録しました');};
-    $('#skFdel').onclick=()=>{const i=+$('#skBook').value;if(isNaN(i)||$('#skBook').value==='')return;const a=loadFax();a.splice(i,1);saveFax(a);$('#skBook').innerHTML=faxOpts();msg('FAX帳から削除しました');};
+    const add=(name,email,fax)=>{const b=loadBook().filter(c=>!(c.name===name&&(email?c.email===email:c.fax.replace(/[^0-9]/g,'')===fax.replace(/[^0-9]/g,''))));
+      const same=b.find(c=>c.name===name);if(same){if(email)same.email=email;if(fax)same.fax=fax;}else b.push({name,email:email||'',fax:fax||''});
+      b.sort((x,y)=>x.name.localeCompare(y.name,'ja'));saveBook(b);msg('宛先帳に登録しました');};
+    $('#skMadd').onclick=()=>{const name=$('#skMname').value.trim(),em=$('#skTo').value.trim();if(!name||!/@/.test(em)){msg('相手の名前とメールアドレスを入れてください');return;}add(name,em,'');};
+    $('#skFadd').onclick=()=>{const name=$('#skFname').value.trim(),num=$('#skFnum').value.trim();if(!name||!faxAddr(num)){msg('送付先名とFAX番号を入れてください');return;}add(name,'',num);};
     $('#skSnip').onchange=()=>{const x=loadSnips()[+$('#skSnip').value];if(x){const ta=$('#skBody');ta.value=(ta.value?ta.value.replace(/\s*$/,'')+'\n':'')+expandSnippet(x.text);}$('#skSnip').value='';};
   }});
   if(!ok)return;
   const kind=document.querySelector('input[name=sk]:checked').value;
   let to,label;
-  if(kind==='mail'){to=$('#skTo').value.trim();if(!/@/.test(to)){msg('宛先メールアドレスを入れてください');return;}label='メール：'+to;}
+  if(kind==='mail'){to=$('#skTo').value.trim();if(!/@/.test(to)){msg('宛先メールアドレスを入れてください');return;}label='メール：'+($('#skMname').value?$('#skMname').value+' ':'')+to;}
   else{to=faxAddr($('#skFnum').value);if(!to){msg('FAX番号が正しくありません');return;}label=`FAX：${$('#skFname').value||''} ${$('#skFnum').value}（${to}）`;}
   const subject=$('#skSub').value.trim()||'書類送付';const bodyTxt=$('#skBody').value;const fn=($('#skFn').value||fname).replace(/\.pdf$/i,'')+'.pdf';
   try{localStorage.setItem(SEND_KEY,JSON.stringify({kind,to:kind==='mail'?to:last.to,sub:subject,body:bodyTxt}));}catch(e){}
