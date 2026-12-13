@@ -9,6 +9,8 @@
 .swb.on{box-shadow:0 0 0 2px var(--accent,#7a5230)}
 .swo{display:inline-flex;align-items:center;gap:2px;font-size:11px;color:#888;cursor:pointer}
 .swo input[type=color]{width:22px;height:22px;padding:0;border:none;background:none;cursor:pointer}
+.seg{padding:8px 16px;border-radius:20px;border:1px solid var(--line);background:transparent;font-size:14px;cursor:pointer}
+.seg.on{background:var(--accent,#7a5230);color:#fff;border-color:var(--accent,#7a5230);font-weight:600}
 </style>
 <!-- ▼ Google Cloud で作成した OAuth クライアントID（ウェブ アプリケーション）をここに貼る -->
 <script>window.WOODCARE_DRIVE_CLIENT_ID='223900592478-sjemf5mspegnjkrtsscnvb895u2nc104.apps.googleusercontent.com';window.WOODCARE_PICKER_KEY='AIzaSyB9KnfbKhb4meJdKwPs044fV3nsUFWacTQ';window.WOODCARE_APP_ID='223900592478';</script>
@@ -1317,59 +1319,57 @@ async function sendDialog(){
   const snips=loadSnips();
   const fname=(state.renamed?state.docName:baseName()+'.pdf').replace(/\.pdf$/i,'')+'.pdf';
   const esc=t=>String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
-  const body=`<div class="dests">
-    <label class="dest on"><input type="radio" name="sk" value="mail" checked><b>メールで送る</b><span>PDFを添付したGmailの下書きを作り、Gmailの画面で確認してから送信します</span></label>
-    <label class="dest"><input type="radio" name="sk" value="fax"><b>FAXで送る（eFax）</b><span>FAX番号あてのメール下書きを作ります。eFaxがFAXとして届けます</span></label></div>
-    <div id="skRelBox" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px">
-      <div class="row" style="gap:8px;align-items:center"><b>この利用者の関係先</b><input type="text" id="skUser" placeholder="利用者名（ファイル名から自動。違えば入力）" style="flex:1" autocomplete="off"><span class="muted" id="skRelNote" style="font-size:11px">読み込み中…</span></div>
-      <div id="skRel" style="max-height:150px;overflow:auto;margin-top:6px"></div>
-    </div>
-    <label class="f">宛先帳から探す<input type="text" id="skQ" placeholder="名前・事業所名の一部を入力（例：病院、山田）" style="width:100%" autocomplete="off"></label>
-    <div id="skHits" style="max-height:140px;overflow:auto;border:1px solid var(--line);border-radius:6px;margin:-4px 0 8px" hidden></div>
-    <div id="skMail">
-      <div class="row" style="gap:6px;align-items:end"><label class="f" style="flex:1">宛先メールアドレス<input type="text" id="skTo" value="${esc(last.to)}" placeholder="例：example@example.jp（複数はカンマ区切り）" style="width:100%"></label>
-      <label class="f" style="width:38%">相手の名前（宛先帳に登録用）<input type="text" id="skMname" placeholder="例：○○病院 地域連携室" style="width:100%"></label><button type="button" id="skMadd">宛先帳に登録</button></div>
-    </div>
-    <div id="skFax" hidden>
-      <div class="row" style="gap:6px;align-items:end"><label class="f" style="flex:1">送付先名<input type="text" id="skFname" placeholder="例：○○病院 地域連携室" style="width:100%"></label>
-      <label class="f" style="flex:1">FAX番号<input type="text" id="skFnum" placeholder="例：098-123-4567" style="width:100%"></label><button type="button" id="skFadd">宛先帳に登録</button></div>
-      <p class="muted" id="skFaddr">宛先：（番号を入れると表示されます）</p>
+  // 画面：送り方（2つの小さなボタン）→ 宛先（1つの欄で探して選ぶ）→ 件名・本文 → 細かい設定は折りたたみ
+  const body=`
+    <div class="row" style="gap:6px;margin-bottom:10px"><button type="button" class="seg${last.kind==='fax'?'':' on'}" data-k="mail">✉ メールで送る</button><button type="button" class="seg${last.kind==='fax'?' on':''}" data-k="fax">📠 FAXで送る（eFax）</button><span class="muted" style="font-size:11px;margin-left:auto">送信はGmailの画面で確認してから</span></div>
+    <div class="f" style="margin-bottom:8px">宛先
+      <div id="skChosen" hidden style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--accent);border-radius:8px;background:rgba(122,82,48,.08)"><b id="skChosenName"></b><span class="muted" id="skChosenTo"></span><button type="button" id="skClear" style="margin-left:auto;padding:0 8px">変更</button></div>
+      <div id="skPick"><input type="text" id="skQ" placeholder="名前を入力して探す（利用者の関係先・宛先帳・Googleの連絡先）" style="width:100%" autocomplete="off">
+      <div id="skHits" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:4px"></div>
+      <div class="row" style="gap:10px;margin-top:4px;font-size:12px"><a href="#" id="skManualLink" class="muted">見つからない → 直接入力する</a><a href="#" id="skUserLink" class="muted">利用者：<span id="skUserName">（未判定）</span></a></div></div>
+      <div id="skManual" hidden style="margin-top:6px">
+        <div id="skMail" class="row" style="gap:6px;align-items:end"><label class="f" style="flex:1">メールアドレス<input type="text" id="skTo" value="${esc(last.to)}" placeholder="example@example.jp（複数はカンマ区切り）" style="width:100%"></label><label class="f" style="width:34%">相手の名前<input type="text" id="skMname" placeholder="○○病院 地域連携室" style="width:100%"></label><button type="button" id="skMadd" title="宛先帳に登録">登録</button></div>
+        <div id="skFax" hidden><div class="row" style="gap:6px;align-items:end"><label class="f" style="flex:1">送付先名<input type="text" id="skFname" placeholder="○○病院 地域連携室" style="width:100%"></label><label class="f" style="flex:1">FAX番号<input type="text" id="skFnum" placeholder="098-123-4567" style="width:100%"></label><button type="button" id="skFadd" title="宛先帳に登録">登録</button></div><p class="muted" id="skFaddr" style="margin:2px 0 0;font-size:11px"></p></div>
+      </div>
+      <input type="hidden" id="skUser" value="">
     </div>
     <label class="f">件名<input type="text" id="skSub" value="${esc(last.sub||fname.replace(/\.pdf$/i,''))}" style="width:100%"></label>
-    <div class="row" style="gap:6px;align-items:center"><span>本文</span><select id="skSnip" style="flex:1"><option value="">定型文を入れる…</option>${snips.map((x,i)=>`<option value="${i}">${esc(x.name||x.text.slice(0,20))}</option>`).join('')}</select></div>
-    <textarea id="skBody" rows="6" style="width:100%">${esc(last.body||'')}</textarea>
-    <label class="f">添付ファイル名<input type="text" id="skFn" value="${esc(fname)}" style="width:100%"></label>
-    <p class="muted">送信は、このあと開くGmailの画面で内容を確認して「送信」を押すまで行われません。</p>`;
+    <div class="row" style="gap:6px;align-items:center;margin-top:6px"><span>本文</span><select id="skSnip" style="flex:1;max-width:260px"><option value="">定型文を入れる…</option>${snips.map((x,i)=>`<option value="${i}">${esc(x.name||x.text.slice(0,20))}</option>`).join('')}</select></div>
+    <textarea id="skBody" rows="5" style="width:100%">${esc(last.body||'')}</textarea>
+    <details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:12px">添付ファイル名を変える</summary><input type="text" id="skFn" value="${esc(fname)}" style="width:100%;margin-top:4px"></details>`;
+  let chosen=null;
   const ok=await dialog({title:'外部へ送信',wide:true,ok:'PDFを作って確認する',body,onOpen:()=>{
-    let renderRel=null;
-    const kind=()=>document.querySelector('input[name=sk]:checked').value;
-    const addr=()=>{const a=faxAddr($('#skFnum').value);$('#skFaddr').textContent='宛先：'+(a||'（番号を入れると表示されます）');};
+    const kind=()=>$('.seg.on').dataset.k;
+    const addr=()=>{const a=faxAddr($('#skFnum').value);$('#skFaddr').textContent=a?'eFax宛先：'+a:'';};
     const norm=t=>String(t||'').toLowerCase().replace(/[\s　\-－‐()（）]/g,'');
-    let gRows=[],gTimer=null,gSeq=0;
-    const render=()=>{const q=norm($('#skQ').value);const box=$('#skHits');const k=kind();
-      const a=loadBook().map((c,i)=>({...c,i})).filter(c=>(k==='mail'?c.email:c.fax)&&(!q||norm(c.name).includes(q)||norm(c.email).includes(q)||norm(c.fax).includes(q)));
-      const g=q?gRows.filter(c=>k==='mail'?c.email:c.fax).sort((x,y)=>(y.isFax?1:0)-(x.isFax?1:0)):[];
-      if(!a.length&&!g.length){box.hidden=true;return;}
-      const row=(c,extra)=>`<div class="hit" ${extra} style="display:flex;justify-content:space-between;gap:8px;padding:5px 10px;cursor:pointer;border-bottom:1px solid var(--line)"><span><b>${esc(c.name)}</b>　<span class="muted">${esc(k==='mail'?c.email:c.fax)}</span></span>${c.i!==undefined?`<button type="button" data-del="${c.i}" title="宛先帳から削除" style="padding:0 6px">×</button>`:'<span class="muted" style="font-size:11px">Google</span>'}</div>`;
-      box.innerHTML=(a.length?`<div class="muted" style="padding:3px 10px;font-size:11px">宛先帳</div>`:'')+a.slice(0,30).map(c=>row(c,`data-i="${c.i}"`)).join('')+(g.length?`<div class="muted" style="padding:3px 10px;font-size:11px">Googleの連絡先</div>`:'')+g.slice(0,30).map((c,j)=>row(c,`data-g="${j}"`)).join('');box.hidden=false;
-      box.querySelectorAll('.hit').forEach(h=>h.onclick=e=>{if(e.target.dataset.del!==undefined){e.stopPropagation();const b=loadBook();b.splice(+e.target.dataset.del,1);saveBook(b);render();msg('宛先帳から削除しました');return;}
-        const c=h.dataset.g!==undefined?g[+h.dataset.g]:loadBook()[+h.dataset.i];if(!c)return;if(kind()==='mail'){$('#skTo').value=c.email;$('#skMname').value=c.name;}else{$('#skFname').value=c.name;$('#skFnum').value=c.fax;addr();}box.hidden=true;$('#skQ').value=c.name;});};
-    // 関係先（提供票由来）
-    let relData=null;
-    const pick=c=>{if(kind()==='mail'){if(!c.mail){msg('この宛先にはメールアドレスがありません');return;}$('#skTo').value=c.mail.split(/[、,]/)[0].trim();$('#skMname').value=c.label;}else{if(!c.fax){msg('この宛先にはFAX番号がありません');return;}$('#skFname').value=c.label;$('#skFnum').value=c.fax;addr();}};
-    renderRel=()=>{const box=$('#skRel');if(!relData){box.innerHTML='';return;}const k=normName($('#skUser').value);const u=relData.by[k];const kk=kind();
-      if(!u){const cands=k?Object.values(relData.by).filter(x=>normName(x.name).includes(k)).slice(0,8):[];box.innerHTML=cands.length?cands.map(x=>`<div class="hit" data-u="${esc(x.name)}" style="padding:4px 8px;cursor:pointer;border-bottom:1px solid var(--line)">${esc(x.name)}</div>`).join(''):`<span class="muted" style="font-size:12px">${k?'該当する利用者がいません':'利用者名を入れると、提供票にある今月の関係事業所が出ます'}</span>`;
-        box.querySelectorAll('.hit').forEach(h=>h.onclick=()=>{$('#skUser').value=h.dataset.u;renderRel();});return;}
-      const items=[...u.rows.map(r=>({label:r.org,sub:`${r.kind}${r.ym?'・'+r.ym:''}`,fax:r.fax,mail:r.mail})),...u.fam.map(f=>({label:`${f.who||''}（${f.rel||'家族'}）`,sub:'家族',fax:'',mail:f.mail,tel:f.tel}))];
-      box.innerHTML=items.map((c,i)=>{const ok=kk==='mail'?!!c.mail:!!c.fax;return `<div class="hit" data-i="${i}" style="display:flex;justify-content:space-between;gap:8px;padding:4px 8px;cursor:${ok?'pointer':'default'};opacity:${ok?1:.5};border-bottom:1px solid var(--line)"><span><b>${esc(c.label)}</b>　<span class="muted">${esc(c.sub)}</span></span><span class="muted">${esc(kk==='mail'?(c.mail||'メールなし'):(c.fax||'FAXなし'))}</span></div>`;}).join('')||'<span class="muted" style="font-size:12px">今月の提供票に事業所がありません</span>';
-      box.querySelectorAll('.hit').forEach(h=>h.onclick=()=>pick(items[+h.dataset.i]));};
-    $('#skUser').oninput=renderRel;
-    loadRelations().then(d=>{relData=d;$('#skRelNote').textContent='提供票から（毎朝更新）';const g=guessUser(d.by);if(g&&!$('#skUser').value)$('#skUser').value=d.by[g].name;renderRel();}).catch(e=>{console.warn(e);$('#skRelNote').textContent='関係先の表を読めませんでした（初回は許可が必要）';});
-    const hits=()=>{render();clearTimeout(gTimer);const q=$('#skQ').value.trim();if(!q){gRows=[];return;}
-      gTimer=setTimeout(async()=>{const seq=++gSeq;try{const r=await googleSearch(q);if(seq!==gSeq)return;gRows=r;render();}catch(e){console.warn(e);}},350);};
-    const upd=()=>{$$('.dest').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked));$('#skMail').hidden=kind()!=='mail';$('#skFax').hidden=kind()!=='fax';$('#skHits').hidden=true;if(renderRel)renderRel();};
-    $$('input[name=sk]').forEach(r=>r.onchange=upd);if(last.kind==='fax'){document.querySelector('input[name=sk][value=fax]').checked=true;}upd();
-    $('#skQ').oninput=hits;$('#skQ').onfocus=hits;
+    const choose=c=>{chosen=c;$('#skChosenName').textContent=c.label;$('#skChosenTo').textContent=c.to;$('#skChosen').hidden=false;$('#skPick').hidden=true;$('#skManual').hidden=true;};
+    $('#skClear').onclick=()=>{chosen=null;$('#skChosen').hidden=true;$('#skPick').hidden=false;$('#skQ').focus();};
+    $('#skManualLink').onclick=e=>{e.preventDefault();$('#skManual').hidden=!$('#skManual').hidden;$('#skMail').hidden=kind()!=='mail';$('#skFax').hidden=kind()!=='fax';};
+    $('#skUserLink').onclick=e=>{e.preventDefault();const v=prompt('利用者名（表の表記で）',$('#skUser').value||'');if(v!==null){$('#skUser').value=v.trim();$('#skUserName').textContent=v.trim()||'（未判定）';render();}};
+    // 候補：利用者の関係先 ＋ 宛先帳 ＋ Googleの連絡先
+    let relData=null,gRows=[],gTimer=null,gSeq=0;
+    const row=(c,attr,right)=>`<div class="hit" ${attr} style="display:flex;justify-content:space-between;gap:8px;padding:5px 10px;cursor:pointer;border-bottom:1px solid var(--line)"><span><b>${esc(c.label)}</b>${c.sub?`　<span class="muted">${esc(c.sub)}</span>`:''}</span><span class="muted" style="white-space:nowrap">${right}</span></div>`;
+    const head=t=>`<div class="muted" style="padding:3px 10px;font-size:11px;background:rgba(128,128,128,.08)">${t}</div>`;
+    const render=()=>{const q=norm($('#skQ').value);const k=kind();const box=$('#skHits');const parts=[];const all=[];
+      // 1. 関係先
+      const u=relData&&relData.by[normName($('#skUser').value)];
+      if(u){const items=[...u.rows.map(r=>({label:r.org,sub:r.kind,mail:r.mail,fax:r.fax})),...u.fam.map(f=>({label:`${f.who||''}（${f.rel||'家族'}）`,sub:'家族',mail:f.mail,fax:''}))].filter(c=>k==='mail'?c.mail:c.fax).filter(c=>!q||norm(c.label).includes(q));
+        if(items.length){parts.push(head(`${esc(u.name)} さんの関係先（提供票 ${esc(u.ym||'')}）`));items.forEach(c=>{const i=all.push({label:c.label,to:k==='mail'?c.mail.split(/[、,]/)[0].trim():c.fax})-1;parts.push(row(c,`data-i="${i}"`,esc(k==='mail'?c.mail:c.fax)));});}}
+      // 1b. 利用者が未判定／別の人を探すとき：利用者名の候補
+      if(q&&relData){const us=Object.values(relData.by).filter(x=>normName(x.name)!==normName($('#skUser').value)&&norm(x.name).includes(q)).slice(0,5);
+        if(us.length){parts.push(head('利用者を選ぶ → その人の関係先を表示'));us.forEach(x=>parts.push(`<div class="hit" data-u="${esc(x.name)}" style="padding:5px 10px;cursor:pointer;border-bottom:1px solid var(--line)">👤 ${esc(x.name)} <span class="muted">（${x.rows.length}件の関係先）</span></div>`));}}
+      // 2. 宛先帳（入力があるとき）
+      if(q){const bk=loadBook().filter(c=>(k==='mail'?c.email:c.fax)&&(norm(c.name).includes(q)||norm(c.email).includes(q)||norm(c.fax).includes(q)));
+        if(bk.length){parts.push(head('宛先帳'));bk.slice(0,20).forEach(c=>{const i=all.push({label:c.name,to:k==='mail'?c.email:c.fax})-1;parts.push(row({label:c.name},`data-i="${i}"`,esc(k==='mail'?c.email:c.fax)));});}
+        const g=gRows.filter(c=>k==='mail'?c.email:c.fax).sort((x,y)=>(y.isFax?1:0)-(x.isFax?1:0));
+        if(g.length){parts.push(head('Googleの連絡先'));g.slice(0,20).forEach(c=>{const i=all.push({label:c.name,to:k==='mail'?c.email:c.fax})-1;parts.push(row({label:c.name},`data-i="${i}"`,esc(k==='mail'?c.email:c.fax)));});}}
+      if(!parts.length){box.innerHTML=`<div class="muted" style="padding:8px 10px;font-size:12px">${q?'見つかりません。「直接入力する」から入れられます':(relData?'利用者が判定できません。名前を入力して探してください':'読み込み中…')}</div>`;return;}
+      box.innerHTML=parts.join('');box.querySelectorAll('.hit').forEach(h=>h.onclick=()=>{if(h.dataset.u!==undefined){$('#skUser').value=h.dataset.u;$('#skUserName').textContent=h.dataset.u;$('#skQ').value='';render();return;}choose(all[+h.dataset.i]);});};
+    $('#skQ').oninput=()=>{render();clearTimeout(gTimer);const q=$('#skQ').value.trim();if(!q){gRows=[];return;}gTimer=setTimeout(async()=>{const seq=++gSeq;try{const r=await googleSearch(q);if(seq!==gSeq)return;gRows=r;render();}catch(e){console.warn(e);}},350);};
+    $$('.seg').forEach(bt=>bt.onclick=()=>{$$('.seg').forEach(x=>x.classList.toggle('on',x===bt));if(chosen){chosen=null;$('#skChosen').hidden=true;$('#skPick').hidden=false;}$('#skMail').hidden=kind()!=='mail';$('#skFax').hidden=kind()!=='fax';render();});
+    $('#skMail').hidden=kind()!=='mail';$('#skFax').hidden=kind()!=='fax';
+    loadRelations().then(d=>{relData=d;const g=guessUser(d.by);if(g){$('#skUser').value=d.by[g].name;$('#skUserName').textContent=d.by[g].name;}render();}).catch(e=>{console.warn(e);relData={by:{}};$('#skUserName').textContent='（表を読めません）';render();});
+    render();
     $('#skFnum').oninput=addr;
     const add=(name,email,fax)=>{const b=loadBook().filter(c=>!(c.name===name&&(email?c.email===email:c.fax.replace(/[^0-9]/g,'')===fax.replace(/[^0-9]/g,''))));
       const same=b.find(c=>c.name===name);if(same){if(email)same.email=email;if(fax)same.fax=fax;}else b.push({name,email:email||'',fax:fax||''});
@@ -1377,14 +1377,17 @@ async function sendDialog(){
     $('#skMadd').onclick=()=>{const name=$('#skMname').value.trim(),em=$('#skTo').value.trim();if(!name||!/@/.test(em)){msg('相手の名前とメールアドレスを入れてください');return;}add(name,em,'');};
     $('#skFadd').onclick=()=>{const name=$('#skFname').value.trim(),num=$('#skFnum').value.trim();if(!name||!faxAddr(num)){msg('送付先名とFAX番号を入れてください');return;}add(name,'',num);};
     $('#skSnip').onchange=()=>{const x=loadSnips()[+$('#skSnip').value];if(x){const ta=$('#skBody');ta.value=(ta.value?ta.value.replace(/\s*$/,'')+'\n':'')+expandSnippet(x.text);}$('#skSnip').value='';};
+    setTimeout(()=>$('#skQ').focus(),50);
   }});
   if(!ok)return;
-  const kind=document.querySelector('input[name=sk]:checked').value;
+  const kind=$('.seg.on')?$('.seg.on').dataset.k:(last.kind||'mail');
   let to,label;
-  if(kind==='mail'){to=$('#skTo').value.trim();if(!/@/.test(to)){msg('宛先メールアドレスを入れてください');return;}label='メール：'+($('#skMname').value?$('#skMname').value+' ':'')+to;}
-  else{to=faxAddr($('#skFnum').value);if(!to){msg('FAX番号が正しくありません');return;}label=`FAX：${$('#skFname').value||''} ${$('#skFnum').value}（${to}）`;}
+  if(chosen){label=(kind==='mail'?'メール：':'FAX：')+chosen.label+' '+chosen.to;to=kind==='mail'?chosen.to:faxAddr(chosen.to);if(kind==='fax')label+=`（${to}）`;}
+  else if(kind==='mail'){to=$('#skTo').value.trim();if(!/@/.test(to)){msg('宛先を選ぶか、メールアドレスを入れてください');return;}label='メール：'+($('#skMname').value?$('#skMname').value+' ':'')+to;}
+  else{to=faxAddr($('#skFnum').value);if(!to){msg('宛先を選ぶか、FAX番号を入れてください');return;}label=`FAX：${$('#skFname').value||''} ${$('#skFnum').value}（${to}）`;}
+  if(!to){msg('宛先が正しくありません');return;}
   const subject=$('#skSub').value.trim()||'書類送付';const bodyTxt=$('#skBody').value;const fn=($('#skFn').value||fname).replace(/\.pdf$/i,'')+'.pdf';
-  try{localStorage.setItem(SEND_KEY,JSON.stringify({kind,to:kind==='mail'?to:last.to,sub:subject,body:bodyTxt}));}catch(e){}
+  try{localStorage.setItem(SEND_KEY,JSON.stringify({kind,to:kind==='mail'&&!chosen?to:last.to,sub:subject,body:bodyTxt}));}catch(e){}
   busy(true,'PDFを作成中…');
   try{const bytes=await buildPdf(state.pages.map((_,i)=>i));busy(false);
     const ok2=await dialog({title:'この内容で下書きを作ります',wide:true,ok:'Gmailの下書きを作る',body:`${await previewHtml(bytes)}<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:12px"><span class="muted">送り先</span><span>${esc(label)}</span><span class="muted">件名</span><span>${esc(subject)}</span><span class="muted">添付</span><span>${esc(fn)}　${(bytes.length/1024).toFixed(0)} KB・${state.pages.length}ページ</span></div>`});
