@@ -4,7 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<style>[hidden]{display:none!important}img{max-width:100%}</style>
+<style>[hidden]{display:none!important}img{max-width:100%}.sw{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap}
+.swb{width:22px;height:22px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #9993;padding:0;cursor:pointer}
+.swb.on{box-shadow:0 0 0 2px var(--accent,#7a5230)}
+.swo{display:inline-flex;align-items:center;gap:2px;font-size:11px;color:#888;cursor:pointer}
+.swo input[type=color]{width:22px;height:22px;padding:0;border:none;background:none;cursor:pointer}
+</style>
 <!-- ▼ Google Cloud で作成した OAuth クライアントID（ウェブ アプリケーション）をここに貼る -->
 <script>window.WOODCARE_DRIVE_CLIENT_ID='223900592478-sjemf5mspegnjkrtsscnvb895u2nc104.apps.googleusercontent.com';window.WOODCARE_PICKER_KEY='AIzaSyB9KnfbKhb4meJdKwPs044fV3nsUFWacTQ';window.WOODCARE_APP_ID='223900592478';</script>
 <script src="https://apis.google.com/js/api.js" async defer></script>
@@ -658,13 +663,19 @@ function bbox(it){
 }
 
 // ---------- properties panel ----------
+// 色を数色のボタンから選ぶ（直感的に）。従来の <input type=color id=…> と同じIDで値を持つので、既存の処理はそのまま動く
+const PAL_INK=[['#1f2530','黒'],['#c8321e','赤'],['#1565c0','青'],['#2e7d32','緑'],['#ef6c00','橙'],['#6a1b9a','紫']];
+const PAL_HL=[['#ffe600','黄'],['#b9f6ca','緑'],['#f8bbd0','桃'],['#80deea','水色'],['#ffcc80','橙']];
+function swatches(id,value,pal){const v=String(value||'').toLowerCase();return `<span class="sw" data-for="${id}">${pal.map(([c,n])=>`<button type="button" class="swb${c===v?' on':''}" data-c="${c}" title="${n}" style="background:${c}"></button>`).join('')}<label class="swo" title="その他の色"><input type="color" id="${id}" value="${value}">…</label></span>`;}
+function bindSwatches(root){root.querySelectorAll('.sw').forEach(w=>{const inp=w.querySelector('input[type=color]');w.querySelectorAll('.swb').forEach(bt=>bt.onclick=()=>{inp.value=bt.dataset.c;inp.dispatchEvent(new Event('input',{bubbles:true}));w.querySelectorAll('.swb').forEach(x=>x.classList.toggle('on',x===bt));});inp.addEventListener('input',()=>{w.querySelectorAll('.swb').forEach(x=>x.classList.toggle('on',x.dataset.c===inp.value.toLowerCase()));});});}
 function renderProps(){
   const pg=state.pages[state.cur];const it=pg&&pg.items.find(x=>x.id===state.sel);const b=$('#propBody');
   if(!it){
     const s=state.style;
     b.innerHTML=`<div class="muted">次に書き込むときの標準設定</div>
-      <div class="row"><label class="f">文字色<input type="color" id="pColor" value="${s.color}"></label><label class="f">文字サイズ<input type="number" id="pSize" value="${s.size}" min="6" max="72" style="width:60px"></label><label class="f">太字<select id="pBold"><option value="0"${s.bold?'':' selected'}>標準</option><option value="1"${s.bold?' selected':''}>太字</option></select></label></div>
-      <div class="row"><label class="f">線の色<input type="color" id="pStroke" value="${s.stroke}"></label><label class="f">線の太さ<input type="number" id="pWidth" value="${s.width}" min="0.5" max="20" step="0.5" style="width:60px"></label><label class="f">マーカー色<input type="color" id="pHl" value="${s.hl}"></label></div>`;
+      <div class="row"><label class="f">文字色${swatches('pColor',s.color,PAL_INK)}</label><label class="f">文字サイズ<input type="number" id="pSize" value="${s.size}" min="6" max="72" style="width:60px"></label><label class="f">太字<select id="pBold"><option value="0"${s.bold?'':' selected'}>標準</option><option value="1"${s.bold?' selected':''}>太字</option></select></label></div>
+      <div class="row"><label class="f">線の色${swatches('pStroke',s.stroke,PAL_INK)}</label><label class="f">線の太さ<input type="number" id="pWidth" value="${s.width}" min="0.5" max="20" step="0.5" style="width:60px"></label><label class="f">マーカー色${swatches('pHl',s.hl,PAL_HL)}</label></div>`;
+    bindSwatches(b);
     $('#pColor').oninput=e=>s.color=e.target.value;$('#pSize').oninput=e=>s.size=+e.target.value||12;$('#pBold').onchange=e=>s.bold=e.target.value==='1';
     $('#pStroke').oninput=e=>s.stroke=e.target.value;$('#pWidth').oninput=e=>s.width=+e.target.value||1;$('#pHl').oninput=e=>s.hl=e.target.value;
     return;
@@ -672,11 +683,11 @@ function renderProps(){
   const names={snippet:'定型文',text:'文字',image:'画像・印影',rect:'四角',ellipse:'丸',line:'線',arrow:'矢印',pen:'手書き',highlight:'マーカー',whiteout:'修正テープ',redact:'墨消し'};
   let h=`<div><b>${names[it.type]}</b></div><div class="row">`;
   if(it.type==='redact')h+=`<label class="f">塗り色<select id="iRedact"><option value="#000000"${it.fill==='#000000'?' selected':''}>黒（墨消し）</option><option value="#ffffff"${it.fill==='#ffffff'?' selected':''}>白（消去）</option></select></label><span class="muted">保存時にこのページは画像化され、覆った部分のデータは削除されます。</span>`;
-  else if(it.type==='text')h+=`<label class="f">文字色<input type="color" id="iColor" value="${it.color}"></label><label class="f">サイズ<input type="number" id="iSize" value="${it.size}" min="6" max="72" style="width:60px"></label><label class="f">太字<select id="iBold"><option value="0"${it.bold?'':' selected'}>標準</option><option value="1"${it.bold?' selected':''}>太字</option></select></label>`;
-  else if(it.type==='highlight')h+=`<label class="f">色<input type="color" id="iFill" value="${it.fill}"></label>`;
-  else if(it.type!=='image'&&it.type!=='whiteout')h+=`<label class="f">線の色<input type="color" id="iStroke" value="${it.stroke}"></label><label class="f">太さ<input type="number" id="iWidth" value="${it.width}" min="0.5" max="20" step="0.5" style="width:60px"></label>`;
+  else if(it.type==='text')h+=`<label class="f">文字色${swatches('iColor',it.color,PAL_INK)}</label><label class="f">サイズ<input type="number" id="iSize" value="${it.size}" min="6" max="72" style="width:60px"></label><label class="f">太字<select id="iBold"><option value="0"${it.bold?'':' selected'}>標準</option><option value="1"${it.bold?' selected':''}>太字</option></select></label>`;
+  else if(it.type==='highlight')h+=`<label class="f">色${swatches('iFill',it.fill,PAL_HL)}</label>`;
+  else if(it.type!=='image'&&it.type!=='whiteout')h+=`<label class="f">線の色${swatches('iStroke',it.stroke,PAL_INK)}</label><label class="f">太さ<input type="number" id="iWidth" value="${it.width}" min="0.5" max="20" step="0.5" style="width:60px"></label>`;
   h+=`</div><div class="row"><button id="iFront">前面へ</button><button id="iBack">背面へ</button><button id="iDup">複製</button><button id="iDel" class="accent">削除</button></div><div class="muted">Deleteキーで削除、矢印キーで微調整できます。</div>`;
-  b.innerHTML=h;
+  b.innerHTML=h;bindSwatches(b);
   const up=()=>{renderOverlay();};
   const bind=(id,k,fn)=>{const e=$(id);if(e)e.oninput=ev=>{it[k]=fn?fn(ev.target.value):ev.target.value;up();};};
   bind('#iColor','color');bind('#iSize','size',v=>+v||12);bind('#iFill','fill');bind('#iStroke','stroke');bind('#iWidth','width',v=>+v||1);
@@ -1093,8 +1104,10 @@ function parseRange(s,n){const set=new Set();for(const part of s.split(/[,、\s]
 // ---------- Google Drive 連携 ----------
 // ドライブの「アプリで開く」は ?state={"ids":[...],"action":"open"} を付けてこのページを開く。
 const DRIVE_CLIENT_ID=window.WOODCARE_DRIVE_CLIENT_ID||''; // Google Cloud の OAuth クライアントID（ウェブ アプリケーション）
-const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly';
+const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly https://www.googleapis.com/auth/spreadsheets.readonly';
 const GMAIL_SCOPE='https://www.googleapis.com/auth/gmail.compose';
+const SHEETS_SCOPE='https://www.googleapis.com/auth/spreadsheets.readonly';
+const REL_SHEET_ID='1F_ttq78javG2cnznteeOUAk_T9i8GL9QpAOir9udoKI'; // 利用者別_関係事業所（毎朝 自動更新・⑧システム開発）
 const CONTACT_SCOPES=['https://www.googleapis.com/auth/contacts.readonly','https://www.googleapis.com/auth/contacts.other.readonly','https://www.googleapis.com/auth/directory.readonly'];
 const PICKER_KEY=window.WOODCARE_PICKER_KEY||'';const APP_ID=window.WOODCARE_APP_ID||'';
 const drive={token:null,fileId:null,name:'',parents:[],exp:0,driveId:null,hint:null,target:null};
@@ -1263,6 +1276,22 @@ function peopleToRows(arr){const out=[];(arr||[]).forEach(p=>{const n=(p.names&&
   (p.emailAddresses||[]).forEach(e=>out.push({name:label,email:e.value,fax:'',g:1}));
   (p.phoneNumbers||[]).forEach(ph=>{const ty=(ph.type||ph.formattedType||'').toLowerCase();out.push({name:label+(/fax/.test(ty)?'':'（'+(ph.formattedType||ph.type||'電話')+'）'),email:'',fax:ph.value,g:1,isFax:/fax/.test(ty)});});});return out;}
 let gcWarm=false;
+// 利用者別の関係事業所（提供票から毎朝作られる表）と家族連絡先を読む
+const REL_KEY='woodcare-pdf-rel';
+const normName=t=>String(t||'').replace(/[\s　]/g,'').replace(/[Ａ-Ｚａ-ｚ０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
+async function loadRelations(force){
+  try{if(!force){const c=JSON.parse(localStorage.getItem(REL_KEY)||'null');if(c&&Date.now()-c.t<6*3600e3)return c.d;}}catch(e){}
+  await ensureScopes([SHEETS_SCOPE]);
+  const get=async rng=>{const r=await driveFetch(`https://sheets.googleapis.com/v4/spreadsheets/${REL_SHEET_ID}/values/${encodeURIComponent(rng)}`);const j=await r.json();return j.values||[];};
+  const rows=await get('関係事業所!A2:L');let fam=[];try{fam=await get('家族連絡先!A2:E');}catch(e){}
+  const by={};rows.forEach(r=>{const [ym,name,id,cm,no,org,kind,fax,mail]=r;if(!name)return;const k=normName(name);(by[k]=by[k]||{name,rows:[],fam:[]}).rows.push({ym,cm,no,org,kind,fax:fax||'',mail:mail||''});});
+  Object.values(by).forEach(u=>{const latest=u.rows.map(r=>r.ym).sort().pop();u.rows=u.rows.filter(r=>r.ym===latest);u.ym=latest;});
+  fam.forEach(r=>{const [name,rel,who,tel,mail]=r;if(!name)return;const k=normName(name);(by[k]=by[k]||{name,rows:[],fam:[]}).fam.push({rel,who,tel:tel||'',mail:mail||''});});
+  const d={by,t:Date.now()};try{localStorage.setItem(REL_KEY,JSON.stringify({t:Date.now(),d}));}catch(e){}
+  return d;
+}
+function guessUser(by){const doc=normName(state.docName||'');if(!doc)return '';let best='';Object.keys(by).forEach(k=>{if(k&&doc.includes(k)&&k.length>best.length)best=k;});return best;}
+
 async function googleSearch(q){
   if(!q)return [];
   await ensureScopes(CONTACT_SCOPES);
@@ -1291,6 +1320,10 @@ async function sendDialog(){
   const body=`<div class="dests">
     <label class="dest on"><input type="radio" name="sk" value="mail" checked><b>メールで送る</b><span>PDFを添付したGmailの下書きを作り、Gmailの画面で確認してから送信します</span></label>
     <label class="dest"><input type="radio" name="sk" value="fax"><b>FAXで送る（eFax）</b><span>FAX番号あてのメール下書きを作ります。eFaxがFAXとして届けます</span></label></div>
+    <div id="skRelBox" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px">
+      <div class="row" style="gap:8px;align-items:center"><b>この利用者の関係先</b><input type="text" id="skUser" placeholder="利用者名（ファイル名から自動。違えば入力）" style="flex:1" autocomplete="off"><span class="muted" id="skRelNote" style="font-size:11px">読み込み中…</span></div>
+      <div id="skRel" style="max-height:150px;overflow:auto;margin-top:6px"></div>
+    </div>
     <label class="f">宛先帳から探す<input type="text" id="skQ" placeholder="名前・事業所名の一部を入力（例：病院、山田）" style="width:100%" autocomplete="off"></label>
     <div id="skHits" style="max-height:140px;overflow:auto;border:1px solid var(--line);border-radius:6px;margin:-4px 0 8px" hidden></div>
     <div id="skMail">
@@ -1308,6 +1341,7 @@ async function sendDialog(){
     <label class="f">添付ファイル名<input type="text" id="skFn" value="${esc(fname)}" style="width:100%"></label>
     <p class="muted">送信は、このあと開くGmailの画面で内容を確認して「送信」を押すまで行われません。</p>`;
   const ok=await dialog({title:'外部へ送信',wide:true,ok:'PDFを作って確認する',body,onOpen:()=>{
+    let renderRel=null;
     const kind=()=>document.querySelector('input[name=sk]:checked').value;
     const addr=()=>{const a=faxAddr($('#skFnum').value);$('#skFaddr').textContent='宛先：'+(a||'（番号を入れると表示されます）');};
     const norm=t=>String(t||'').toLowerCase().replace(/[\s　\-－‐()（）]/g,'');
@@ -1320,9 +1354,20 @@ async function sendDialog(){
       box.innerHTML=(a.length?`<div class="muted" style="padding:3px 10px;font-size:11px">宛先帳</div>`:'')+a.slice(0,30).map(c=>row(c,`data-i="${c.i}"`)).join('')+(g.length?`<div class="muted" style="padding:3px 10px;font-size:11px">Googleの連絡先</div>`:'')+g.slice(0,30).map((c,j)=>row(c,`data-g="${j}"`)).join('');box.hidden=false;
       box.querySelectorAll('.hit').forEach(h=>h.onclick=e=>{if(e.target.dataset.del!==undefined){e.stopPropagation();const b=loadBook();b.splice(+e.target.dataset.del,1);saveBook(b);render();msg('宛先帳から削除しました');return;}
         const c=h.dataset.g!==undefined?g[+h.dataset.g]:loadBook()[+h.dataset.i];if(!c)return;if(kind()==='mail'){$('#skTo').value=c.email;$('#skMname').value=c.name;}else{$('#skFname').value=c.name;$('#skFnum').value=c.fax;addr();}box.hidden=true;$('#skQ').value=c.name;});};
+    // 関係先（提供票由来）
+    let relData=null;
+    const pick=c=>{if(kind()==='mail'){if(!c.mail){msg('この宛先にはメールアドレスがありません');return;}$('#skTo').value=c.mail.split(/[、,]/)[0].trim();$('#skMname').value=c.label;}else{if(!c.fax){msg('この宛先にはFAX番号がありません');return;}$('#skFname').value=c.label;$('#skFnum').value=c.fax;addr();}};
+    renderRel=()=>{const box=$('#skRel');if(!relData){box.innerHTML='';return;}const k=normName($('#skUser').value);const u=relData.by[k];const kk=kind();
+      if(!u){const cands=k?Object.values(relData.by).filter(x=>normName(x.name).includes(k)).slice(0,8):[];box.innerHTML=cands.length?cands.map(x=>`<div class="hit" data-u="${esc(x.name)}" style="padding:4px 8px;cursor:pointer;border-bottom:1px solid var(--line)">${esc(x.name)}</div>`).join(''):`<span class="muted" style="font-size:12px">${k?'該当する利用者がいません':'利用者名を入れると、提供票にある今月の関係事業所が出ます'}</span>`;
+        box.querySelectorAll('.hit').forEach(h=>h.onclick=()=>{$('#skUser').value=h.dataset.u;renderRel();});return;}
+      const items=[...u.rows.map(r=>({label:r.org,sub:`${r.kind}${r.ym?'・'+r.ym:''}`,fax:r.fax,mail:r.mail})),...u.fam.map(f=>({label:`${f.who||''}（${f.rel||'家族'}）`,sub:'家族',fax:'',mail:f.mail,tel:f.tel}))];
+      box.innerHTML=items.map((c,i)=>{const ok=kk==='mail'?!!c.mail:!!c.fax;return `<div class="hit" data-i="${i}" style="display:flex;justify-content:space-between;gap:8px;padding:4px 8px;cursor:${ok?'pointer':'default'};opacity:${ok?1:.5};border-bottom:1px solid var(--line)"><span><b>${esc(c.label)}</b>　<span class="muted">${esc(c.sub)}</span></span><span class="muted">${esc(kk==='mail'?(c.mail||'メールなし'):(c.fax||'FAXなし'))}</span></div>`;}).join('')||'<span class="muted" style="font-size:12px">今月の提供票に事業所がありません</span>';
+      box.querySelectorAll('.hit').forEach(h=>h.onclick=()=>pick(items[+h.dataset.i]));};
+    $('#skUser').oninput=renderRel;
+    loadRelations().then(d=>{relData=d;$('#skRelNote').textContent='提供票から（毎朝更新）';const g=guessUser(d.by);if(g&&!$('#skUser').value)$('#skUser').value=d.by[g].name;renderRel();}).catch(e=>{console.warn(e);$('#skRelNote').textContent='関係先の表を読めませんでした（初回は許可が必要）';});
     const hits=()=>{render();clearTimeout(gTimer);const q=$('#skQ').value.trim();if(!q){gRows=[];return;}
       gTimer=setTimeout(async()=>{const seq=++gSeq;try{const r=await googleSearch(q);if(seq!==gSeq)return;gRows=r;render();}catch(e){console.warn(e);}},350);};
-    const upd=()=>{$$('.dest').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked));$('#skMail').hidden=kind()!=='mail';$('#skFax').hidden=kind()!=='fax';$('#skHits').hidden=true;};
+    const upd=()=>{$$('.dest').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked));$('#skMail').hidden=kind()!=='mail';$('#skFax').hidden=kind()!=='fax';$('#skHits').hidden=true;if(renderRel)renderRel();};
     $$('input[name=sk]').forEach(r=>r.onchange=upd);if(last.kind==='fax'){document.querySelector('input[name=sk][value=fax]').checked=true;}upd();
     $('#skQ').oninput=hits;$('#skQ').onfocus=hits;
     $('#skFnum').oninput=addr;
