@@ -146,6 +146,9 @@ span#docname:empty{display:none}
 .ocard:hover{border-color:var(--muted)}
 .ocard.sel{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel))}
 .ocard.dragover{border-style:dashed;border-color:var(--accent)}
+.ocard.ins-before{box-shadow:-6px 0 0 -2px var(--accent)}
+.ocard.ins-after{box-shadow:6px 0 0 -2px var(--accent)}
+.ocard.dragging{opacity:.4}
 .ocard canvas,.ocard .blank{box-shadow:var(--shadow);background:#fff;max-width:100%}
 .ocard .blank{width:120px;border:1px solid var(--line)}
 .ocard .n{font-size:12px;color:var(--muted)}
@@ -292,7 +295,7 @@ span#docname:empty{display:none}
   <div class="bar">
     <strong>ページを整理</strong><span class="count" id="orgCount"></span>
     <span class="glabel">選択</span><button id="orgAll">すべて選択</button><button id="orgNone">選択解除</button>
-    <span class="glabel">選んだページを</span><button id="orgRotL">↶ 回転</button><button id="orgRotR">回転 ↷</button><button id="orgDel">削除</button><button id="orgExtract" class="accent">抜き出して保存</button>
+    <span class="glabel">選んだページを</span><button id="orgRotL">↶ 回転</button><button id="orgRotR">回転 ↷</button><button id="orgDel">削除</button><span class="glabel" style="margin-left:8px">並べ替え</span><button id="orgFirst" title="選んだページを先頭へ">⇤ 先頭</button><button id="orgPrev" title="選んだページを1つ前へ（Ctrl+←）">◀ 前へ</button><button id="orgNext" title="選んだページを1つ後ろへ（Ctrl+→）">後ろへ ▶</button><button id="orgLastBtn" title="選んだページを末尾へ">末尾 ⇥</button><button id="orgMoveTo" title="ページ番号を指定して移動">番号を指定…</button><button id="orgExtract" class="accent">抜き出して保存</button>
     <span class="sp"></span>
     <button id="orgUndo">元に戻す</button><button id="orgClose">閉じる</button>
   </div>
@@ -1410,7 +1413,7 @@ function renderOrg(){
   $('#orgCount').textContent=`全${state.pages.length}ページ・${orgSel.size}ページ選択中`;
   $('#orgUndo').disabled=!state.history.length;
   state.pages.forEach((pg,i)=>{
-    const d=document.createElement('div');d.className='ocard'+(orgSel.has(pg.id)?' sel':'');d.draggable=true;d.title='クリックで選択、Shift+クリックで範囲選択、ダブルクリックで開く、ドラッグで並べ替え';
+    const d=document.createElement('div');d.className='ocard'+(orgSel.has(pg.id)?' sel':'');d.draggable=true;d.title='クリックで選択、Shift+クリックで範囲選択、Ctrl+クリックで追加選択、ダブルクリックで開く。ドラッグで並べ替え（複数選択のまま動かせます）';
     const chk=document.createElement('div');chk.className='chk';chk.textContent='✓';
     const acts=document.createElement('div');acts.className='acts';acts.innerHTML='<button data-a="l" title="左に回転">↶</button><button data-a="r" title="右に回転">↷</button><button data-a="d" title="このページを削除">削除</button>';
     acts.onclick=e=>{e.stopPropagation();const a=e.target.dataset.a;if(!a)return;pushHistory();if(a==='d'){state.pages.splice(i,1);state.cur=Math.min(state.cur,state.pages.length-1);}else pg.rot=(pg.rot+(a==='l'?-90:90)+360)%360;renderOrg();};
@@ -1422,13 +1425,29 @@ function renderOrg(){
       else{if(orgSel.has(pg.id)&&orgSel.size===1)orgSel.delete(pg.id);else{orgSel.clear();orgSel.add(pg.id);}}
       orgLast=i;renderOrg();};
     d.ondblclick=()=>{state.cur=i;closeOrganize();};
-    d.ondragstart=e=>{e.dataTransfer.setData('text/plain',String(i));e.dataTransfer.effectAllowed='move';};
-    d.ondragover=e=>{e.preventDefault();d.classList.add('dragover');};
-    d.ondragleave=()=>d.classList.remove('dragover');
-    d.ondrop=e=>{e.preventDefault();d.classList.remove('dragover');const from=+e.dataTransfer.getData('text/plain');if(from===i||isNaN(from))return;pushHistory();const [m]=state.pages.splice(from,1);state.pages.splice(i,0,m);state.cur=i;renderOrg();};
+    d.ondragstart=e=>{if(!orgSel.has(pg.id)){orgSel.clear();orgSel.add(pg.id);}e.dataTransfer.setData('text/plain','move');e.dataTransfer.effectAllowed='move';setTimeout(()=>orgIdx().forEach(k=>g.children[k]&&g.children[k].classList.add('dragging')),0);};
+    d.ondragend=()=>{g.querySelectorAll('.dragging,.ins-before,.ins-after').forEach(x=>x.classList.remove('dragging','ins-before','ins-after'));};
+    d.ondragover=e=>{e.preventDefault();e.dataTransfer.dropEffect='move';const r=d.getBoundingClientRect();const after=(e.clientX-r.left)>r.width/2;g.querySelectorAll('.ins-before,.ins-after').forEach(x=>x.classList.remove('ins-before','ins-after'));d.classList.add(after?'ins-after':'ins-before');};
+    d.ondragleave=()=>d.classList.remove('ins-before','ins-after');
+    d.ondrop=e=>{e.preventDefault();const r=d.getBoundingClientRect();const after=(e.clientX-r.left)>r.width/2;orgMoveTo(i+(after?1:0));};
     g.appendChild(d);
   });
+  g.ondragover=e=>{if(e.target===g){e.preventDefault();e.dataTransfer.dropEffect='move';}};
+  g.ondrop=e=>{if(e.target===g){e.preventDefault();orgMoveTo(state.pages.length);}}; // すき間に落としたら末尾へ
 }
+// 選んだページを「位置 pos（0〜ページ数）の前」に移す。Acrobatの並べ替えと同じ考え方
+function orgMoveTo(pos){const idx=orgIdx();if(!idx.length)return;const moving=idx.map(i=>state.pages[i]);const ids=new Set(moving.map(p=>p.id));
+  const before=state.pages.slice(0,pos).filter(p=>!ids.has(p.id)),after=state.pages.slice(pos).filter(p=>!ids.has(p.id));
+  const next=[...before,...moving,...after];if(next.every((p,k)=>p===state.pages[k]))return;pushHistory();state.pages=next;state.cur=before.length;renderOrg();}
+$('#orgFirst').onclick=()=>{if(!orgSel.size)return msg('動かすページを選んでください');orgMoveTo(0);};
+$('#orgLastBtn').onclick=()=>{if(!orgSel.size)return msg('動かすページを選んでください');orgMoveTo(state.pages.length);};
+$('#orgPrev').onclick=()=>{const idx=orgIdx();if(!idx.length)return msg('動かすページを選んでください');if(idx[0]===0)return;orgMoveTo(idx[0]-1);};
+$('#orgNext').onclick=()=>{const idx=orgIdx();if(!idx.length)return msg('動かすページを選んでください');const last=idx[idx.length-1];if(last>=state.pages.length-1)return;orgMoveTo(last+2);};
+$('#orgMoveTo').onclick=async()=>{const idx=orgIdx();if(!idx.length)return msg('動かすページを選んでください');
+  const ok=await dialog({title:'ページを移動',body:`<p>選んだ${idx.length}ページを、何ページ目に移しますか？（1〜${state.pages.length}）</p><input type="number" id="mvTo" min="1" max="${state.pages.length}" value="${idx[0]+1}" style="width:100%">`,ok:'移動'});
+  if(!ok)return;const n=Math.max(1,Math.min(state.pages.length,+$('#mvTo').value||1));
+  // n ページ目になるように：移動後の位置を計算（自分たちを除いた並びで n-1 番目の前）
+  const ids=new Set(idx.map(i=>state.pages[i].id));const rest=state.pages.filter(p=>!ids.has(p.id));const target=rest[Math.min(n-1,rest.length)];orgMoveTo(target?state.pages.indexOf(target):state.pages.length);};
 $('#orgAll').onclick=()=>{state.pages.forEach(p=>orgSel.add(p.id));renderOrg();};
 $('#orgNone').onclick=()=>{orgSel.clear();renderOrg();};
 $('#orgRotL').onclick=()=>{const idx=orgIdx();if(!idx.length)return msg('回転するページを選んでください');pushHistory();idx.forEach(i=>{const p=state.pages[i];p.rot=(p.rot+270)%360;});renderOrg();};
@@ -1439,7 +1458,7 @@ $('#orgDel').onclick=async()=>{const idx=orgIdx();if(!idx.length)return msg('削
 $('#orgUndo').onclick=()=>{undo();renderOrg();};
 $('#orgClose').onclick=closeOrganize;
 $('#orgExtract').onclick=()=>{const idx=orgIdx();if(!idx.length)return msg('抜き出すページを選んでください');saveSel(idx);};
-document.addEventListener('keydown',e=>{if($('#org').hidden||!$('#modal').hidden)return;if(e.key==='Escape')closeOrganize();if(e.key==='Delete'||e.key==='Backspace'){if(e.target.tagName!=='INPUT')$('#orgDel').click();}if((e.ctrlKey||e.metaKey)&&e.key==='a'){e.preventDefault();$('#orgAll').click();}});
+document.addEventListener('keydown',e=>{if($('#org').hidden||!$('#modal').hidden)return;if(e.key==='Escape')closeOrganize();if(e.key==='Delete'||e.key==='Backspace'){if(e.target.tagName!=='INPUT')$('#orgDel').click();}if((e.ctrlKey||e.metaKey)&&e.key==='a'){e.preventDefault();$('#orgAll').click();}if((e.ctrlKey||e.metaKey)&&e.key==='ArrowLeft'){e.preventDefault();$('#orgPrev').click();}if((e.ctrlKey||e.metaKey)&&e.key==='ArrowRight'){e.preventDefault();$('#orgNext').click();}});
 async function saveSel(idx){
   if(!state.pages.length)return;
   if(!idx){ // 整理画面以外から呼ばれたときは番号指定
