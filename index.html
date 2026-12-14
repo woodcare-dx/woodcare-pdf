@@ -1138,7 +1138,11 @@ async function appendSendLog(rows){
 }
 const fmtDT=d=>`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
 const fmtD=d=>`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;
-const REL_SHEET_ID='1F_ttq78javG2cnznteeOUAk_T9i8GL9QpAOir9udoKI'; // 利用者別_関係事業所（毎朝 自動更新・⑧システム開発）
+const REL_SHEET_ID='1F_ttq78javG2cnznteeOUAk_T9i8GL9QpAOir9udoKI';
+const ADDR_SHEET_ID='1UlJRuBJXE1ths33_5k4PQd8GKsL-aoz6sI2VDqneKBo'; // 利用者と事業所_ウッドケア（利用者の基本：住所）
+let lastRel=null; // 最後に読んだ関係先の表（住所引き用）
+const userAddr=name=>(lastRel&&lastRel.addr&&lastRel.addr[normName(name||'')])||'';
+const mapsUrl=a=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(a); // 利用者別_関係事業所（毎朝 自動更新・⑧システム開発）
 const CONTACT_SCOPES=['https://www.googleapis.com/auth/contacts.readonly','https://www.googleapis.com/auth/contacts.other.readonly','https://www.googleapis.com/auth/directory.readonly'];
 const PICKER_KEY=window.WOODCARE_PICKER_KEY||'';const APP_ID=window.WOODCARE_APP_ID||'';
 const drive={token:null,fileId:null,name:'',parents:[],exp:0,driveId:null,hint:null,target:null};
@@ -1323,10 +1327,12 @@ async function loadRelations(force){
   await ensureScopes([SHEETS_SCOPE]);
   const get=async rng=>{const r=await driveFetch(`https://sheets.googleapis.com/v4/spreadsheets/${REL_SHEET_ID}/values/${encodeURIComponent(rng)}`);const j=await r.json();return j.values||[];};
   const rows=await get('関係事業所!A2:L');let fam=[];try{fam=await get('家族連絡先!A2:E');}catch(e){}
+  // 利用者の住所（利用者と事業所_ウッドケア「利用者の基本」毎朝更新）→ 担当者会議の場所・地図リンクに使う
+  const addr={};try{const r2=await driveFetch(`https://sheets.googleapis.com/v4/spreadsheets/${ADDR_SHEET_ID}/values/${encodeURIComponent('利用者の基本!A2:D')}`);const j2=await r2.json();(j2.values||[]).forEach(r=>{if(r[0]&&r[3])addr[normName(r[0])]=String(r[3]).replace(/\s+/g,' ').trim();});}catch(e){console.warn('住所の表を読めません',e);}
   const by={};rows.forEach(r=>{const [ym,name,id,cm,no,org,kind,fax,mail]=r;if(!name)return;const k=normName(name);(by[k]=by[k]||{name,rows:[],fam:[]}).rows.push({ym,cm,no,org,kind,fax:fax||'',mail:mail||''});});
   Object.values(by).forEach(u=>{const latest=u.rows.map(r=>r.ym).sort().pop();u.rows=u.rows.filter(r=>r.ym===latest);u.ym=latest;});
   fam.forEach(r=>{const [name,rel,who,tel,mail]=r;if(!name)return;const k=normName(name);(by[k]=by[k]||{name,rows:[],fam:[]}).fam.push({rel,who,tel:tel||'',mail:mail||''});});
-  const d={by,t:Date.now()};try{localStorage.setItem(REL_KEY,JSON.stringify({t:Date.now(),d}));}catch(e){}
+  const d={by,addr,t:Date.now()};try{localStorage.setItem(REL_KEY,JSON.stringify({t:Date.now(),d}));}catch(e){}
   return d;
 }
 function guessUser(by){const doc=normName(state.docName||'');if(!doc)return '';let best='';Object.keys(by).forEach(k=>{if(k&&doc.includes(k)&&k.length>best.length)best=k;});return best;}
@@ -1510,7 +1516,7 @@ async function sendDialog(pre){
       const html=parts.filter(Boolean).join('');
       if(!html){box.innerHTML=`<div class="muted" style="padding:8px 10px;font-size:12px">${q?'見つかりません。「直接入力する」から入れられます':(relData?'利用者が判定できません。上の欄に利用者名・事業所名・担当者名・番号を入れて探してください':'読み込み中…')}</div>`;return;}
       box.innerHTML=html;
-      box.querySelectorAll('.hit[data-u]').forEach(h=>h.onclick=()=>{$('#skUser').value=h.dataset.u;$('#skUserName').textContent=h.dataset.u;$('#skQ').value='';render();});
+      box.querySelectorAll('.hit[data-u]').forEach(h=>h.onclick=()=>{$('#skUser').value=h.dataset.u;$('#skUserName').textContent=h.dataset.u;fillPlace();$('#skQ').value='';render();});
       box.querySelectorAll('.chip[data-i]').forEach(bt=>bt.onclick=()=>{const c=all[+bt.dataset.i];const k=bt.dataset.k;const t={label:c.label,kind:k,to:k==='mail'?c.mail:c.fax};const adding=!has(t);toggle(t);
         if(adding){$('#skQ').value='';render();msg(`${c.label} を${k==='fax'?'FAX':'メール'}で送り先に入れました。続けて次の相手を探せます`);}
         setTimeout(()=>$('#skQ').focus(),0);});
@@ -1518,7 +1524,8 @@ async function sendDialog(pre){
       const ab=$('#skAllRel');if(ab)ab.onclick=()=>{const items=JSON.parse(box.dataset.rel||'[]');items.forEach(c=>{const m=(c.mail||'').split(/[、,]/)[0].trim();const t=m?{label:c.label,kind:'mail',to:m}:(c.fax?{label:c.label,kind:'fax',to:c.fax}:null);if(t&&!has(t))sel.push(t);});renderSel();render();};};
     $('#skQ').onkeydown=e=>{if(e.key!=='Enter')return;e.preventDefault();const v=$('#skQ').value.trim();if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)){toggle({label:'直接入力',kind:'mail',to:v});$('#skQ').value='';render();}else if(faxAddr(v)&&/^[\d\-+() 　]+$/.test(v)){toggle({label:'直接入力',kind:'fax',to:v});$('#skQ').value='';render();}else{const first=$('#skHits .chip[data-i]');if(first)first.click();}};
     $('#skQ').oninput=()=>{render();clearTimeout(gTimer);const q=$('#skQ').value.trim();if(!q){gRows=[];return;}gTimer=setTimeout(async()=>{const seq=++gSeq;try{const r=await googleSearch(q);if(seq!==gSeq)return;gRows=r;render();}catch(e){console.warn(e);}},350);};
-    const loadRel=(force)=>loadRelations(force).then(d=>{relData=d;const g=guessUser(d.by);if(g){$('#skUser').value=d.by[g].name;$('#skUserName').textContent=d.by[g].name;}else if(!$('#skUser').value)$('#skUserName').textContent='（未判定）';render();if(pre&&pre.kind==='担当者会議'){const ab=$('#skAllRel');if(ab){ab.click();msg('この利用者の関係先をすべて送り先に入れました。不要な事業所は × で外してください');}else msg('利用者が判定できません。名前で探して「関係先すべてに送る」を押してください');if(!/担当者会議/.test($('#skSub').value))$('#skKind').dispatchEvent(new Event('change'));}}).catch(e=>{console.warn(e);relData={by:{}};const n=$('#skUserName');n.innerHTML='（関係先の表を読めませんでした <a href="#" id="skRelRetry">もう一度読む</a>）';const r=$('#skRelRetry');if(r)r.onclick=ev=>{ev.preventDefault();n.textContent='（読み込み中…）';loadRel(true);};msg('関係先の表を読めませんでした：'+(e&&e.message||e)+'。「もう一度読む」を押してください（ログイン許可の画面が出ることがあります）');render();});
+    const fillPlace=()=>{const pl=$('#skMeetPlace');if(!pl)return;const a=userAddr($('#skUser').value);if(!a)return;if(/^ご利用者宅/.test(pl.value.trim())||!pl.value.trim())pl.value='ご利用者宅（'+a+'）';};
+    const loadRel=(force)=>loadRelations(force).then(d=>{relData=d;lastRel=d;const g=guessUser(d.by);if(g){$('#skUser').value=d.by[g].name;$('#skUserName').textContent=d.by[g].name;}else if(!$('#skUser').value)$('#skUserName').textContent='（未判定）';fillPlace();render();if(pre&&pre.kind==='担当者会議'){const ab=$('#skAllRel');if(ab){ab.click();msg('この利用者の関係先をすべて送り先に入れました。不要な事業所は × で外してください');}else msg('利用者が判定できません。名前で探して「関係先すべてに送る」を押してください');if(!/担当者会議/.test($('#skSub').value))$('#skKind').dispatchEvent(new Event('change'));}}).catch(e=>{console.warn(e);relData={by:{}};const n=$('#skUserName');n.innerHTML='（関係先の表を読めませんでした <a href="#" id="skRelRetry">もう一度読む</a>）';const r=$('#skRelRetry');if(r)r.onclick=ev=>{ev.preventDefault();n.textContent='（読み込み中…）';loadRel(true);};msg('関係先の表を読めませんでした：'+(e&&e.message||e)+'。「もう一度読む」を押してください（ログイン許可の画面が出ることがあります）');render();});
     loadRel(false);
     render();
     $('#skFnum').oninput=addr;
@@ -1532,16 +1539,21 @@ async function sendDialog(pre){
       if(k==='担当者会議'){const u=$('#skUser').value.trim();if(!/担当者会議/.test($('#skSub').value))$('#skSub').value=`サービス担当者会議のご案内${u?'（'+u+' 様）':''}`;
         if(!$('#skBody').value.trim())$('#skBody').value=`お世話になっております。\n下記のとおりサービス担当者会議を開催いたします。ご出席の可否を、この返信にてお知らせください。\n\n日時：${$('#skMeetDate').value?$('#skMeetDate').value.replace(/-/g,'/')+'　　時　分〜':'　月　日（　）　時　分〜'}\n場所：\n議題：\n\nご都合がつかない場合は、ご意見をご記入のうえ返送をお願いいたします。`;}};
     $('#skKind').onchange=kindUI;$('#skMeetDate').onchange=()=>{const u=$('#skUser').value.trim();if($('#skMeetDate').value&&!$('#skMeetDue').value){const d=new Date($('#skMeetDate').value+'T00:00:00');d.setDate(d.getDate()-1);$('#skMeetDue').value=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}if($('#skKind').value==='担当者会議'){$('#skBody').value=$('#skBody').value.replace(/日時：[^\n]*/,`日時：${$('#skMeetDate').value.replace(/-/g,'/')}　　時　分〜`);}};
-    if(pre){if(pre.subject)$('#skSub').value=pre.subject;if(pre.user){$('#skUser').value=pre.user;$('#skUserName').textContent=pre.user;}if(pre.kind){$('#skKind').value=pre.kind;kindUI();}renderSel();render();}
+    if(pre){if(pre.subject)$('#skSub').value=pre.subject;if(pre.user){$('#skUser').value=pre.user;$('#skUserName').textContent=pre.user;}if(pre.kind){$('#skKind').value=pre.kind;kindUI();}
+      if(pre.mi){const m=pre.mi;if(m.date)$('#skMeetDate').value=m.date;if(m.start)$('#skMeetStart').value=m.start;if(m.end)$('#skMeetEnd').value=m.end;if(m.place)$('#skMeetPlace').value=m.place;if(m.agenda)$('#skMeetAgenda').value=m.agenda;if(m.date)$('#skMeetDate').dispatchEvent(new Event('change'));}
+      renderSel();render();}
     setTimeout(()=>$('#skQ').focus(),50);
   }});
   if(!ok)return;
   if(!sel.length){const em=$('#skTo').value.trim(),num=$('#skFnum').value.trim(),nm=$('#skMname').value.trim()||'直接入力';
     if(/@/.test(em))sel.push({label:nm,kind:'mail',to:em});else if(faxAddr(num))sel.push({label:nm,kind:'fax',to:num});else{msg('送り先を1件以上選んでください');return;}}
   const targets=sel.map(c=>({...c,addr:c.kind==='mail'?c.to:faxAddr(c.to)})).filter(c=>c.addr);
-  const subject=$('#skSub').value.trim()||'書類送付';const bodyTxt=$('#skBody').value;const fn=($('#skFn').value||fname).replace(/\.pdf$/i,'')+'.pdf';
+  const subject=$('#skSub').value.trim()||'書類送付';let bodyTxt=$('#skBody').value;const fn=($('#skFn').value||fname).replace(/\.pdf$/i,'')+'.pdf';
   const logOpt={wait:$('#skWait')&&$('#skWait').checked,days:Math.max(1,+($('#skDays')&&$('#skDays').value)||14),user:$('#skUser').value.trim(),sid:Date.now().toString(36),kind:$('#skKind')?$('#skKind').value:'照会',meet:$('#skMeetDate')?$('#skMeetDate').value:''};
   if(logOpt.kind==='担当者会議'){logOpt.mi={date:$('#skMeetDate').value,start:$('#skMeetStart').value,end:$('#skMeetEnd').value,place:$('#skMeetPlace').value.trim(),agenda:$('#skMeetAgenda').value.trim(),due:$('#skMeetDue').value,from:$('#skMeetFrom').value.trim(),cover:$('#skCover').checked,user:logOpt.user};
+    { const a=userAddr(logOpt.user);logOpt.mi.addr=a;logOpt.mi.map=a?mapsUrl(a):'';
+      let b=$('#skBody').value;if(logOpt.mi.place)b=b.replace(/^場所：[ \t]*$/m,'場所：'+logOpt.mi.place+(logOpt.mi.map?'\n地図：'+logOpt.mi.map:''));if(logOpt.mi.agenda)b=b.replace(/^議題：[ \t]*$/m,'議題：'+logOpt.mi.agenda);
+      if(logOpt.mi.start)b=b.replace(/　　時　分〜/,'　'+logOpt.mi.start.replace(':','：')+'〜'+(logOpt.mi.end||'').replace(':','：'));$('#skBody').value=b;bodyTxt=b; }
     try{localStorage.setItem('woodcare-pdf-meetplace',logOpt.mi.place);localStorage.setItem('woodcare-pdf-meetagenda',logOpt.mi.agenda);}catch(e){}
     if(logOpt.mi.due)logOpt.dueDate=new Date(logOpt.mi.due+'T00:00:00');else if(logOpt.meet){const md=new Date(logOpt.meet+'T00:00:00');logOpt.dueDate=new Date(md.getTime()-86400e3);}}
   try{localStorage.setItem(SEND_KEY,JSON.stringify({sub:subject,body:bodyTxt}));}catch(e){}
@@ -1763,7 +1775,8 @@ if(ds&&ds.ids&&ds.ids.length){
 }
 // サイドパネル等から「?view=sendlog」「?view=send」「?view=meeting」で開かれたら、その画面を自動で出す
 (function(){const v=new URLSearchParams(location.search).get('view');if(!v)return;
-  const run=()=>{if(v==='sendlog')sendLogDialog();else if(v==='meeting')sendDialog({kind:'担当者会議'});else if(v==='send')sendDialog();};
+  let mi=null;try{const q=new URLSearchParams(location.search).get('mi');if(q)mi=JSON.parse(q);}catch(e){}
+  const run=()=>{if(v==='sendlog')sendLogDialog();else if(v==='meeting')sendDialog({kind:'担当者会議',...(mi?{mi,user:mi.user||''}:{})});else if(v==='send')sendDialog();};
   if(ds&&ds.ids&&ds.ids.length){let n=0;const t=setInterval(()=>{if((state.pages.length&&!state.isSample)||++n>100){clearInterval(t);run();}},300);}else setTimeout(run,800);})();
 // ---------- PCローカル：オフライン対応・PDFのダブルクリックで開く ----------
 if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{});}
