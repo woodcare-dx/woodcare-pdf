@@ -411,7 +411,7 @@ async function openFiles(files,append){
   if(!files.length)return;
   busy(true,'読み込み中…');
   try{
-    if(!append){state.sources=[];state.pages=[];state.cur=-1;state.history=[];state.docName='';state.sel=null;state.localHandle=null;thumbCache.clear();lineCache.clear();$('#btnUndo').disabled=true;}
+    if(!append){state.sources=[];state.pages=[];state.cur=-1;state.isSample=false;state.history=[];state.docName='';state.sel=null;state.localHandle=null;thumbCache.clear();lineCache.clear();$('#btnUndo').disabled=true;}
     for(const f of files){
       const bytes=new Uint8Array(await f.arrayBuffer());
       let pdf=null,password;
@@ -463,7 +463,7 @@ async function makeSample(){
     pg.drawText('Date:            Signature:',{x:320,y:80,size:10,font,color:rgb(.2,.2,.25)});
   }
   const bytes=await doc.save();
-  await openFiles([new File([bytes],'サンプル.pdf',{type:'application/pdf'})],false);
+  await openFiles([new File([bytes],'サンプル.pdf',{type:'application/pdf'})],false);state.isSample=true;
 }
 
 // ---------- coordinates ----------
@@ -1400,8 +1400,8 @@ async function addCoverPage(bytes,mi){
   const qr=await img('data:image/png;base64,'+HP_QR_B64);if(qr){g.drawImage(qr,R-62,fy-6,62,62);txt('ホームページ',R-31,fy+66,7,{align:'center',color:'#666'});}
   let fx=L+54,fyy=fy+8;txt(`${OFFICE.name}（${OFFICE.corp}）`,fx,fyy,10,{bold:true});fyy+=13;txt(OFFICE.addr,fx,fyy,9);fyy+=13;txt(`TEL ${OFFICE.tel}　／　FAX ${OFFICE.fax}`,fx,fyy,9);fyy+=13;txt(`メール ${me}`,fx,fyy,9);fyy+=13;txt(`ホームページ ${HP_URL}`,fx,fyy,9);
   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.9));const jpg=new Uint8Array(await blob.arrayBuffer());
-  const src=await PDFDocument.load(bytes);const out=await PDFDocument.create();const page=out.addPage([W,H]);const im=await out.embedJpg(jpg);page.drawImage(im,{x:0,y:0,width:W,height:H});
-  const pages=await out.copyPages(src,src.getPageIndices());pages.forEach(p=>out.addPage(p));
+  const out=await PDFDocument.create();const page=out.addPage([W,H]);const im=await out.embedJpg(jpg);page.drawImage(im,{x:0,y:0,width:W,height:H});
+  if(bytes&&bytes.length){const src=await PDFDocument.load(bytes);const pages=await out.copyPages(src,src.getPageIndices());pages.forEach(p=>out.addPage(p));}
   return out.save();
 }
 // ---------- 送信の記録（送信ログの一覧・催促・状態の手直し） ----------
@@ -1438,15 +1438,16 @@ async function sendLogDialog(){
       const st=a==='done'?'返信あり':a==='na'?'不要':'待ち';b.disabled=true;
       try{await setLogStatus(x.row,st);x.status=st;if(st==='返信あり')x.replyAt=fmtDT(new Date());if(st==='待ち')x.replyAt='';msg(`「${x.toName}」を${st}にしました`);}catch(e){msg(e.message||String(e));}render();});};
   await dialog({title:'送信の記録',wide:true,ok:'閉じる',cancel:null,body,onOpen:()=>{render();$('#lgMine').onchange=e=>{f.mine=e.target.checked;render();};$('#lgOpen').onchange=e=>{f.open=e.target.checked;render();};$('#lgQ').oninput=e=>{f.q=e.target.value;render();};}});
-  if(act){if(!state.pages.length){await dialog({title:'催促するには書類が必要です',body:'<p>前に送った書類（PDF）を開いてから、もう一度「送信の記録」→「催促」を押してください。控えはGmailの「送信済み」にあります。</p>',cancel:null});return;}sendDialog(act);}
+  if(act){if(!state.pages.length||state.isSample){await dialog({title:'催促するには書類が必要です',body:'<p>前に送った書類（PDF）を開いてから、もう一度「送信の記録」→「催促」を押してください。控えはGmailの「送信済み」にあります。</p>',cancel:null});return;}sendDialog(act);}
 }
 async function sendDialog(pre){
-  if(!state.pages.length){await dialog({title:'先に書類を開いてください',body:'<p>送る書類（PDF）を開いてから「外部へ送信」を押してください。催促のときは、前に送った書類を開いてから「送信の記録」の「催促」を押します。</p>',cancel:null});return;}
+  const noDoc=!state.pages.length||!!state.isSample; // サンプルが開いているだけなら「書類なし」扱い
+  if(noDoc&&!(pre&&pre.kind==='担当者会議')){await dialog({title:'先に書類を開いてください',body:'<p>送る書類（PDF）を開いてから「外部へ送信」を押してください。催促のときは、前に送った書類を開いてから「送信の記録」の「催促」を押します。</p><p class="muted">担当者会議の案内だけを送るなら、書類なしで「📅 担当者会議」を押せます（鏡文＝案内状だけが送られます）。</p>',cancel:null});return;}
   document.activeElement&&document.activeElement.blur();
   if(!driveReady()){await dialog({title:'送信できません',body:'<p>Googleログインの部品が読み込めていません（ネット未接続の可能性）。</p>',cancel:null});return;}
   const last=(()=>{try{return JSON.parse(localStorage.getItem(SEND_KEY)||'{}');}catch(e){return {};}})();
   const snips=loadSnips();
-  const fname=(state.renamed?state.docName:baseName()+'.pdf').replace(/\.pdf$/i,'')+'.pdf';
+  const fname=(noDoc&&pre&&pre.kind==='担当者会議')?'サービス担当者会議のご案内.pdf':(state.renamed?state.docName:baseName()+'.pdf').replace(/\.pdf$/i,'')+'.pdf';
   const esc=t=>String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
   // 画面：送り方（2つの小さなボタン）→ 宛先（1つの欄で探して選ぶ）→ 件名・本文 → 細かい設定は折りたたみ
   const body=`
@@ -1544,10 +1545,11 @@ async function sendDialog(pre){
     if(logOpt.mi.due)logOpt.dueDate=new Date(logOpt.mi.due+'T00:00:00');else if(logOpt.meet){const md=new Date(logOpt.meet+'T00:00:00');logOpt.dueDate=new Date(md.getTime()-86400e3);}}
   try{localStorage.setItem(SEND_KEY,JSON.stringify({sub:subject,body:bodyTxt}));}catch(e){}
   busy(true,'PDFを作成中…');
-  try{const bytes=await buildPdf(state.pages.map((_,i)=>i));busy(false);
+  try{const bytes=!noDoc?await buildPdf(state.pages.map((_,i)=>i)):null;busy(false);
+    if(noDoc&&!(logOpt.mi&&logOpt.mi.cover)){await dialog({title:'送るものがありません',body:'<p>書類を開いていないので、「鏡文（案内状）を1枚目に付ける」にチェックを入れてください。</p>',cancel:null});return;}
     const list=targets.map(c=>`<li>${c.kind==='fax'?'📠 FAX':'✉ メール'}　${esc(c.label)}　<span class="muted">${esc(c.to)}${c.kind==='fax'?'（'+esc(c.addr)+'）':''}</span></li>`).join('');
-    const pvBytes=(logOpt.mi&&logOpt.mi.cover)?await addCoverPage(bytes,{...logOpt.mi,to:targets[0].label}):bytes;
-    const ok2=await dialog({title:`この内容で送信します（${targets.length}件）`,wide:true,ok:targets.length>1?`${targets.length}件を送信する`:'送信する',cancel:'戻る',body:`${await previewHtml(pvBytes)}${logOpt.mi&&logOpt.mi.cover?'<p class="muted" style="font-size:11px">1枚目の鏡文は宛先ごとに事業所名を変えて付けます（プレビューは1件目）。</p>':''}<div style="font-size:12px"><div class="muted">送り先（1件ずつ別のメール／FAXとして送ります。この「送信」を押すとGmailの画面を開かずにそのまま送られます）</div><ul style="margin:4px 0 8px 18px;padding:0">${list}</ul><div style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px"><span class="muted">件名</span><span>${esc(subject)}</span><span class="muted">添付</span><span>${esc(fn)}　${(bytes.length/1024).toFixed(0)} KB・${state.pages.length}ページ</span></div></div>`});
+    const pvBytes=(logOpt.mi&&logOpt.mi.cover)?await addCoverPage(bytes,{...logOpt.mi,to:targets[0].label}):bytes;const pvLen=pvBytes?pvBytes.length:0;
+    const ok2=await dialog({title:`この内容で送信します（${targets.length}件）`,wide:true,ok:targets.length>1?`${targets.length}件を送信する`:'送信する',cancel:'戻る',body:`${await previewHtml(pvBytes)}${logOpt.mi&&logOpt.mi.cover?'<p class="muted" style="font-size:11px">1枚目の鏡文は宛先ごとに事業所名を変えて付けます（プレビューは1件目）。</p>':''}<div style="font-size:12px"><div class="muted">送り先（1件ずつ別のメール／FAXとして送ります。この「送信」を押すとGmailの画面を開かずにそのまま送られます）</div><ul style="margin:4px 0 8px 18px;padding:0">${list}</ul><div style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px"><span class="muted">件名</span><span>${esc(subject)}</span><span class="muted">添付</span><span>${esc(fn)}　${(pvLen/1024).toFixed(0)} KB・${(noDoc?0:state.pages.length)+(logOpt.mi&&logOpt.mi.cover?1:0)}ページ</span></div></div>`});
     if(!ok2){msg('送信を取りやめました');return;}
     const results=[];
     for(let i=0;i<targets.length;i++){const c=targets[i];busy(true,`送信中…（${i+1}/${targets.length}）`);
@@ -1557,7 +1559,7 @@ async function sendDialog(pre){
     // 送信ログ（共有シート）に追記。失敗しても送信自体は済んでいるので知らせるだけ
     let logErr='';try{const now=new Date(),wait=logOpt.wait,days=logOpt.days,due=logOpt.dueDate||new Date(now.getTime()+days*86400e3);
       const sender=(localStorage.getItem(EMAIL_KEY)||'');const user=logOpt.user;
-      const rows=results.filter(r=>!r.err).map((r,i)=>[r.tid||(logOpt.sid+'-'+(i+1)),fmtDT(now),sender,user,r.label,(r.kind==='fax'||/@efaxsend\.com$/i.test(r.addr))?'FAX':'メール',r.kind==='fax'?r.to:r.addr,subject,fn,state.pages.length,wait?'はい':'いいえ',wait?fmtD(due):'',wait?'待ち':'不要','','',r.id||'',logOpt.kind+(logOpt.kind==='担当者会議'&&logOpt.meet?' '+logOpt.meet.replace(/-/g,'/'):'')]);
+      const rows=results.filter(r=>!r.err).map((r,i)=>[r.tid||(logOpt.sid+'-'+(i+1)),fmtDT(now),sender,user,r.label,(r.kind==='fax'||/@efaxsend\.com$/i.test(r.addr))?'FAX':'メール',r.kind==='fax'?r.to:r.addr,subject,fn,noDoc?0:state.pages.length,wait?'はい':'いいえ',wait?fmtD(due):'',wait?'待ち':'不要','','',r.id||'',logOpt.kind+(logOpt.kind==='担当者会議'&&logOpt.meet?' '+logOpt.meet.replace(/-/g,'/'):'')]);
       if(rows.length)await appendSendLog(rows);}catch(e){console.error(e);logErr=(e&&e.message)||String(e);}
     const okN=results.filter(r=>!r.err).length;
     await dialog({title:okN===results.length?`送信しました（${okN}件）`:`送信しました（${okN}/${results.length}件・失敗あり）`,ok:'閉じる',cancel:null,wide:results.length>1,body:`<div style="display:flex;flex-direction:column;gap:6px">${results.map(r=>r.err?`<div>❌ ${esc(r.label)} <span class="muted">${esc(r.to)}</span>：${esc(r.err)}</div>`:`<div>✅ ${r.kind==='fax'?'📠 FAX':'✉ メール'}　${esc(r.label)} <span class="muted">${esc(r.to)}</span></div>`).join('')}</div><p class="muted" style="margin-top:8px">控えはGmailの「送信済み」に残ります。${logErr?'<br>⚠ 送信ログに記録できませんでした（'+esc(logErr)+'）':'送信ログにも記録しました。'}${results.some(r=>r.kind==='fax')?'FAXはeFaxが順に送信します。届かない場合はeFaxからのエラーメールが来ます。':''}</p>${results.some(r=>r.err)?'<p class="muted">失敗した分は、宛先を確認してもう一度お試しください。</p>':''}`});
