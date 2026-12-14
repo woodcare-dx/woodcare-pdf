@@ -1285,7 +1285,13 @@ function faxAddr(num){let d=String(num||'').replace(/[^0-9]/g,'');if(/^\+?81/.te
 function b64utf8(str){return btoa(unescape(encodeURIComponent(str)));}
 function b64bytes(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s);}
 function mimeWord(s){return /^[\x20-\x7e]*$/.test(s)?s:'=?UTF-8?B?'+b64utf8(s)+'?=';}
-const TRACK_MAIL='tutomuigei@woodcare7.com'; // 返事の自動追跡用：メールの返信がここにも届くようにする（Reply-To）
+const TRACK_MAIL='tutomuigei@woodcare7.com';
+const ANSWER_URL='https://script.google.com/macros/s/AKfycbylQuj37QVQ_ISHRj5EFOfHL-UWAfiGiJI1QiUonnDkYwyzHMSNWzqHJiUi6W6731t8jg/exec'; // 相手が「出席／欠席」を押すだけで返事できる窓口
+const ANSWER_SECRET='wcpdf-2026-kin-igei';
+async function answerToken(id){const b=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(id+ANSWER_SECRET)));return Array.from(b.slice(0,5)).map(x=>('0'+x.toString(16)).slice(-2)).join('');}
+async function answerLinks(id,kind){const t=await answerToken(id);const u=a=>`${ANSWER_URL}?id=${encodeURIComponent(id)}&a=${encodeURIComponent(a)}&t=${t}`;
+  if(kind==='担当者会議')return `\n\n――― 出欠のご返事は、どちらかを押すだけで届きます（返信メール不要） ―――\n▶ 出席する： ${u('出席')}\n▶ 欠席する： ${u('欠席')}\n（押せない場合は、このメールに「出席」「欠席」とご記入のうえ返信してください）`;
+  return `\n\n――― ご返事は、このメールへの返信、または下のリンクを押すだけでも届きます ―――\n▶ 対応しました／返事済み： ${u('返事済み')}`;} // 返事の自動追跡用：メールの返信がここにも届くようにする（Reply-To）
 function buildMime({to,subject,body,fname,bytes,trackId,track}){
   const bd='----woodcare'+Date.now().toString(36);
   const extra=[];if(trackId)extra.push(`Message-ID: <wcpdf-${trackId}@woodcare7.com>`);if(track&&TRACK_MAIL){const me=(localStorage.getItem(EMAIL_KEY)||'').trim();const tag=TRACK_MAIL.replace('@',`+wcpdf-${trackId}@`);/* 返事の自動追跡用：Gmailの「+タグ」で送信IDを返信先に埋め込む（相手が返信すると宛先に残る） */extra.push(`Reply-To: ${me&&me!==TRACK_MAIL?me+', ':''}${tag}`);}
@@ -1545,7 +1551,7 @@ async function sendDialog(pre){
     if(!ok2){msg('送信を取りやめました');return;}
     const results=[];
     for(let i=0;i<targets.length;i++){const c=targets[i];busy(true,`送信中…（${i+1}/${targets.length}）`);
-      try{const tid=logOpt.sid+'-'+(i+1);const sendBytes=(logOpt.mi&&logOpt.mi.cover)?await addCoverPage(bytes,{...logOpt.mi,to:c.label}):bytes;const d=await sendMail(buildMime({to:c.addr,subject,body:bodyTxt,fname:fn,bytes:sendBytes,trackId:tid,track:logOpt.wait&&c.kind==='mail'}));c.tid=tid;if(!d||!d.id)throw new Error('送信の応答がありません');results.push({...c,id:d.id});}
+      try{const tid=logOpt.sid+'-'+(i+1);const sendBytes=(logOpt.mi&&logOpt.mi.cover)?await addCoverPage(bytes,{...logOpt.mi,to:c.label}):bytes;const body1=(logOpt.wait&&c.kind==='mail'&&logOpt.kind!=='連絡')?bodyTxt+await answerLinks(tid,logOpt.kind):bodyTxt;const d=await sendMail(buildMime({to:c.addr,subject,body:body1,fname:fn,bytes:sendBytes,trackId:tid,track:logOpt.wait&&c.kind==='mail'}));c.tid=tid;if(!d||!d.id)throw new Error('送信の応答がありません');results.push({...c,id:d.id});}
       catch(e){console.error(e);results.push({...c,err:(e&&e.message)||String(e)});}}
     busy(false);
     // 送信ログ（共有シート）に追記。失敗しても送信自体は済んでいるので知らせるだけ
