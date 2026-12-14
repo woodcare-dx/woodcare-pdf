@@ -1760,6 +1760,10 @@ if(ds&&ds.ids&&ds.ids.length){
 }else{
   makeSample();
 }
+// サイドパネル等から「?view=sendlog」「?view=send」「?view=meeting」で開かれたら、その画面を自動で出す
+(function(){const v=new URLSearchParams(location.search).get('view');if(!v)return;
+  const run=()=>{if(v==='sendlog')sendLogDialog();else if(v==='meeting')sendDialog({kind:'担当者会議'});else if(v==='send')sendDialog();};
+  if(ds&&ds.ids&&ds.ids.length){let n=0;const t=setInterval(()=>{if((state.pages.length&&!state.isSample)||++n>100){clearInterval(t);run();}},300);}else setTimeout(run,800);})();
 // ---------- PCローカル：オフライン対応・PDFのダブルクリックで開く ----------
 if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{});}
 if('launchQueue' in window){window.launchQueue.setConsumer(async lp=>{if(!lp.files||!lp.files.length)return;const files=[];for(const h of lp.files){try{files.push(await h.getFile());}catch(e){}}if(!files.length)return;drive.fileId=null;await openFiles(files,false);state.localHandle=lp.files.length===1?lp.files[0]:null;showDocName();msg('PCのファイルを開きました。保存すると元のファイルを上書きできます');});}
