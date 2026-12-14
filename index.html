@@ -1313,7 +1313,7 @@ function peopleToRows(arr){const out=[];(arr||[]).forEach(p=>{const n=(p.names&&
   const name=n||org||(p.emailAddresses&&p.emailAddresses[0]&&p.emailAddresses[0].value)||'';if(!name)return;
   const label=org&&n&&org!==n?`${n}（${org}）`:name;
   (p.emailAddresses||[]).forEach(e=>out.push({name:label,email:e.value,fax:'',g:1}));
-  (p.phoneNumbers||[]).forEach(ph=>{const ty=(ph.type||ph.formattedType||'').toLowerCase();out.push({name:label+(/fax/.test(ty)?'':'（'+(ph.formattedType||ph.type||'電話')+'）'),email:'',fax:ph.value,g:1,isFax:/fax/.test(ty)});});});return out;}
+  (p.phoneNumbers||[]).forEach(ph=>{const ty=(ph.type||ph.formattedType||'').toLowerCase();const dg=String(ph.value||'').replace(/[^0-9]/g,'').replace(/^81/,'0');if(/^0[789]0/.test(dg)||/mobile|携帯|ケータイ/.test(ty+String(label)))return;/* 携帯電話番号はFAXにならないので出さない */out.push({name:label+(/fax/.test(ty)?'':'（'+(ph.formattedType||ph.type||'電話')+'）'),email:'',fax:ph.value,g:1,isFax:/fax/.test(ty)});});});return out;}
 let gcWarm=false;
 // 利用者別の関係事業所（提供票から毎朝作られる表）と家族連絡先を読む
 const REL_KEY='woodcare-pdf-rel';
@@ -1518,7 +1518,8 @@ async function sendDialog(pre){
       const ab=$('#skAllRel');if(ab)ab.onclick=()=>{const items=JSON.parse(box.dataset.rel||'[]');items.forEach(c=>{const m=(c.mail||'').split(/[、,]/)[0].trim();const t=m?{label:c.label,kind:'mail',to:m}:(c.fax?{label:c.label,kind:'fax',to:c.fax}:null);if(t&&!has(t))sel.push(t);});renderSel();render();};};
     $('#skQ').onkeydown=e=>{if(e.key!=='Enter')return;e.preventDefault();const v=$('#skQ').value.trim();if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)){toggle({label:'直接入力',kind:'mail',to:v});$('#skQ').value='';render();}else if(faxAddr(v)&&/^[\d\-+() 　]+$/.test(v)){toggle({label:'直接入力',kind:'fax',to:v});$('#skQ').value='';render();}else{const first=$('#skHits .chip[data-i]');if(first)first.click();}};
     $('#skQ').oninput=()=>{render();clearTimeout(gTimer);const q=$('#skQ').value.trim();if(!q){gRows=[];return;}gTimer=setTimeout(async()=>{const seq=++gSeq;try{const r=await googleSearch(q);if(seq!==gSeq)return;gRows=r;render();}catch(e){console.warn(e);}},350);};
-    loadRelations().then(d=>{relData=d;const g=guessUser(d.by);if(g){$('#skUser').value=d.by[g].name;$('#skUserName').textContent=d.by[g].name;}render();if(pre&&pre.kind==='担当者会議'){const ab=$('#skAllRel');if(ab){ab.click();msg('この利用者の関係先をすべて送り先に入れました。不要な事業所は × で外してください');}else msg('利用者が判定できません。名前で探して「関係先すべてに送る」を押してください');if(!/担当者会議/.test($('#skSub').value))$('#skKind').dispatchEvent(new Event('change'));}}).catch(e=>{console.warn(e);relData={by:{}};$('#skUserName').textContent='（表を読めません）';render();});
+    const loadRel=(force)=>loadRelations(force).then(d=>{relData=d;const g=guessUser(d.by);if(g){$('#skUser').value=d.by[g].name;$('#skUserName').textContent=d.by[g].name;}else if(!$('#skUser').value)$('#skUserName').textContent='（未判定）';render();if(pre&&pre.kind==='担当者会議'){const ab=$('#skAllRel');if(ab){ab.click();msg('この利用者の関係先をすべて送り先に入れました。不要な事業所は × で外してください');}else msg('利用者が判定できません。名前で探して「関係先すべてに送る」を押してください');if(!/担当者会議/.test($('#skSub').value))$('#skKind').dispatchEvent(new Event('change'));}}).catch(e=>{console.warn(e);relData={by:{}};const n=$('#skUserName');n.innerHTML='（関係先の表を読めませんでした <a href="#" id="skRelRetry">もう一度読む</a>）';const r=$('#skRelRetry');if(r)r.onclick=ev=>{ev.preventDefault();n.textContent='（読み込み中…）';loadRel(true);};msg('関係先の表を読めませんでした：'+(e&&e.message||e)+'。「もう一度読む」を押してください（ログイン許可の画面が出ることがあります）');render();});
+    loadRel(false);
     render();
     $('#skFnum').oninput=addr;
     const add=(name,email,fax)=>{const b=loadBook().filter(c=>!(c.name===name&&(email?c.email===email:c.fax.replace(/[^0-9]/g,'')===fax.replace(/[^0-9]/g,''))));
