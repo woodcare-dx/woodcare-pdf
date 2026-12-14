@@ -1336,8 +1336,8 @@ async function sendDialog(){
   const esc=t=>String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
   // 画面：送り方（2つの小さなボタン）→ 宛先（1つの欄で探して選ぶ）→ 件名・本文 → 細かい設定は折りたたみ
   const body=`
-    <div class="f" style="margin-bottom:8px">宛先 <span class="muted" style="font-size:11px">（✉ を押すとメール、📠 を押すとFAX（eFax）で送ります。次の確認画面で「送信」を押すとそのまま送られます）</span>
-      <div id="skChosen" hidden style="padding:6px 10px;border:1px solid var(--accent);border-radius:8px;background:rgba(122,82,48,.08);margin-bottom:6px"><div class="row" style="align-items:center;gap:8px"><b>送り先 <span id="skSelN">0</span>件</b><span class="muted" style="font-size:11px">（1件ずつ送ります）</span><button type="button" id="skClear" style="margin-left:auto;padding:0 8px">全部外す</button></div><div id="skSelList" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px"></div></div>
+    <div class="f" style="margin-bottom:8px">宛先 <span class="muted" style="font-size:11px">（送りたいアドレスやFAX番号の枠を押すと送り先に入ります。✉＝メール、📠＝FAX（eFax）。次の確認画面で「送信」を押すとそのまま送られます）</span>
+      <div id="skChosen" hidden style="padding:6px 10px;border:1px solid var(--accent);border-radius:8px;background:rgba(122,82,48,.08);margin-bottom:6px"><div class="row" style="align-items:center;gap:8px"><b>送り先 <span id="skSelN">0</span>件</b><span class="muted" style="font-size:11px">（何件でもまとめて送れます。宛先ごとに別々のメール／FAXになります）</span><button type="button" id="skClear" style="margin-left:auto;padding:0 8px">全部外す</button></div><div id="skSelList" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px"></div></div>
       <div id="skPick"><input type="text" id="skQ" placeholder="名前で探す／メールアドレスやFAX番号を直接入れてEnterで追加" style="width:100%" autocomplete="off">
       <div id="skHits" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:4px"></div>
       <div class="row" style="gap:10px;margin-top:4px;font-size:12px"><a href="#" id="skManualLink" class="muted">見つからない → 直接入力する</a><a href="#" id="skUserLink" class="muted">利用者：<span id="skUserName">（未判定）</span></a></div></div>
@@ -1358,7 +1358,7 @@ async function sendDialog(){
     const norm=t=>String(t||'').toLowerCase().replace(/[\s　\-－‐()（）]/g,'');
     const key=c=>c.kind+':'+String(c.to).replace(/[^0-9a-z@._+-]/gi,'').toLowerCase();
     const has=c=>sel.some(x=>key(x)===key(c));
-    const renderSel=()=>{$('#skChosen').hidden=!sel.length;$('#skSelN').textContent=sel.length;$('#skSelList').innerHTML=sel.map((c,i)=>`<span class="chip on" style="display:inline-flex;align-items:center;gap:4px">${c.kind==='fax'?'📠':'✉'} ${esc(c.label)} <span class="muted">${esc(c.to)}</span><button type="button" data-x="${i}" style="padding:0 4px;border:none;background:none;cursor:pointer">×</button></span>`).join('');$('#skSelList').querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{sel.splice(+b.dataset.x,1);renderSel();render();});};
+    const renderSel=()=>{$('#skChosen').hidden=!sel.length;$('#skSelN').textContent=sel.length;$('#skSelList').innerHTML=sel.map((c,i)=>`<span class="chip on" style="display:inline-flex;align-items:center;gap:4px;max-width:100%;white-space:nowrap"><span>${c.kind==='fax'?'📠':'✉'}</span><span style="overflow:hidden;text-overflow:ellipsis;max-width:220px">${esc(c.label)}</span><span class="muted" style="overflow:hidden;text-overflow:ellipsis">${esc(c.to)}</span><button type="button" data-x="${i}" style="padding:0 4px;border:none;background:none;cursor:pointer">×</button></span>`).join('');$('#skSelList').querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{sel.splice(+b.dataset.x,1);renderSel();render();});};
     const toggle=c=>{const i=sel.findIndex(x=>key(x)===key(c));if(i>=0)sel.splice(i,1);else sel.push(c);renderSel();render();};
     $('#skClear').onclick=()=>{sel.length=0;renderSel();render();};
     $('#skManualLink').onclick=e=>{e.preventDefault();$('#skManual').hidden=!$('#skManual').hidden;};
