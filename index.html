@@ -1114,10 +1114,22 @@ function parseRange(s,n){const set=new Set();for(const part of s.split(/[,、\s]
 // ---------- Google Drive 連携 ----------
 // ドライブの「アプリで開く」は ?state={"ids":[...],"action":"open"} を付けてこのページを開く。
 const DRIVE_CLIENT_ID=window.WOODCARE_DRIVE_CLIENT_ID||''; // Google Cloud の OAuth クライアントID（ウェブ アプリケーション）
-const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly https://www.googleapis.com/auth/spreadsheets.readonly';
+const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly https://www.googleapis.com/auth/spreadsheets';
 const GMAIL_SCOPE='https://www.googleapis.com/auth/gmail.compose';
 const GMAIL_SEND_SCOPE='https://www.googleapis.com/auth/gmail.send';
-const SHEETS_SCOPE='https://www.googleapis.com/auth/spreadsheets.readonly';
+const SHEETS_SCOPE='https://www.googleapis.com/auth/spreadsheets';
+const LOG_SHEET_ID='1wupFjOU_ZPa8znuK5UGEXbdwjEF-1-50KO8MeyIhSmo';
+const LOG_HEAD=['送信ID','送信日時','送信者','利用者','宛先名','種別','宛先','件名','ファイル名','ページ数','返事を待つ','期限','状態','返信日時','返信ファイル','GmailID'];
+// 送信ログ：送るたびに共有スプレッドシートへ1行追記（返事の突き合わせ・未返信一覧の元になる）
+async function appendSendLog(rows){
+  await ensureScopes([SHEETS_SCOPE]);
+  const base=`https://sheets.googleapis.com/v4/spreadsheets/${LOG_SHEET_ID}`;
+  try{const r=await driveFetch(`${base}/values/A1:A1`);const j=await r.json();if(!(j.values&&j.values[0]&&j.values[0][0]))rows=[LOG_HEAD,...rows];}catch(e){}
+  const r=await driveFetch(`${base}/values/A1:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({values:rows})});
+  if(!r.ok)throw new Error('送信ログに書けませんでした '+r.status);
+}
+const fmtDT=d=>`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+const fmtD=d=>`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;
 const REL_SHEET_ID='1F_ttq78javG2cnznteeOUAk_T9i8GL9QpAOir9udoKI'; // 利用者別_関係事業所（毎朝 自動更新・⑧システム開発）
 const CONTACT_SCOPES=['https://www.googleapis.com/auth/contacts.readonly','https://www.googleapis.com/auth/contacts.other.readonly','https://www.googleapis.com/auth/directory.readonly'];
 const PICKER_KEY=window.WOODCARE_PICKER_KEY||'';const APP_ID=window.WOODCARE_APP_ID||'';
@@ -1351,7 +1363,8 @@ async function sendDialog(){
     <label class="f">件名<input type="text" id="skSub" value="${esc(last.sub||fname.replace(/\.pdf$/i,''))}" style="width:100%"></label>
     <div class="row" style="gap:6px;align-items:center;margin-top:6px"><span>本文</span><select id="skSnip" style="flex:1;max-width:260px"><option value="">定型文を入れる…</option>${snips.map((x,i)=>`<option value="${i}">${esc(x.name||x.text.slice(0,20))}</option>`).join('')}</select></div>
     <textarea id="skBody" rows="5" style="width:100%">${esc(last.body||'')}</textarea>
-    <details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:12px">添付ファイル名を変える</summary><input type="text" id="skFn" value="${esc(fname)}" style="width:100%;margin-top:4px"></details>`;
+    <details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:12px">添付ファイル名を変える</summary><input type="text" id="skFn" value="${esc(fname)}" style="width:100%;margin-top:4px"></details>
+    <label class="row" style="margin-top:10px;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="skWait" checked>返事を待つ（<input type="number" id="skDays" value="14" min="1" max="60" style="width:52px">日たっても返事がなければ「未返信」として知らせます）</label>`;
   const sel=[]; // 送り先（複数可）{label,kind,to}
   const ok=await dialog({title:'外部へ送信',wide:true,ok:'PDFを作って確認する',body,onOpen:()=>{
     const addr=()=>{const a=faxAddr($('#skFnum').value);$('#skFaddr').textContent=a?'FAXのeFax宛先：'+a+'（メールも入れた場合はメールで送ります）':'メールとFAXの両方を入れた場合はメールで送ります';};
@@ -1406,6 +1419,7 @@ async function sendDialog(){
     if(/@/.test(em))sel.push({label:nm,kind:'mail',to:em});else if(faxAddr(num))sel.push({label:nm,kind:'fax',to:num});else{msg('送り先を1件以上選んでください');return;}}
   const targets=sel.map(c=>({...c,addr:c.kind==='mail'?c.to:faxAddr(c.to)})).filter(c=>c.addr);
   const subject=$('#skSub').value.trim()||'書類送付';const bodyTxt=$('#skBody').value;const fn=($('#skFn').value||fname).replace(/\.pdf$/i,'')+'.pdf';
+  const logOpt={wait:$('#skWait')&&$('#skWait').checked,days:Math.max(1,+($('#skDays')&&$('#skDays').value)||14),user:$('#skUser').value.trim()};
   try{localStorage.setItem(SEND_KEY,JSON.stringify({sub:subject,body:bodyTxt}));}catch(e){}
   busy(true,'PDFを作成中…');
   try{const bytes=await buildPdf(state.pages.map((_,i)=>i));busy(false);
@@ -1417,8 +1431,13 @@ async function sendDialog(){
       try{const d=await sendMail(buildMime({to:c.addr,subject,body:bodyTxt,fname:fn,bytes}));if(!d||!d.id)throw new Error('送信の応答がありません');results.push({...c,id:d.id});}
       catch(e){console.error(e);results.push({...c,err:(e&&e.message)||String(e)});}}
     busy(false);
+    // 送信ログ（共有シート）に追記。失敗しても送信自体は済んでいるので知らせるだけ
+    let logErr='';try{const now=new Date(),wait=logOpt.wait,days=logOpt.days,due=new Date(now.getTime()+days*86400e3);
+      const sender=(localStorage.getItem(EMAIL_KEY)||'');const user=logOpt.user;const sid=now.getTime().toString(36);
+      const rows=results.filter(r=>!r.err).map((r,i)=>[sid+'-'+(i+1),fmtDT(now),sender,user,r.label,r.kind==='fax'?'FAX':'メール',r.kind==='fax'?r.to:r.addr,subject,fn,state.pages.length,wait?'はい':'いいえ',wait?fmtD(due):'',wait?'待ち':'不要','','',r.id||'']);
+      if(rows.length)await appendSendLog(rows);}catch(e){console.error(e);logErr=(e&&e.message)||String(e);}
     const okN=results.filter(r=>!r.err).length;
-    await dialog({title:okN===results.length?`送信しました（${okN}件）`:`送信しました（${okN}/${results.length}件・失敗あり）`,ok:'閉じる',cancel:null,wide:results.length>1,body:`<div style="display:flex;flex-direction:column;gap:6px">${results.map(r=>r.err?`<div>❌ ${esc(r.label)} <span class="muted">${esc(r.to)}</span>：${esc(r.err)}</div>`:`<div>✅ ${r.kind==='fax'?'📠 FAX':'✉ メール'}　${esc(r.label)} <span class="muted">${esc(r.to)}</span></div>`).join('')}</div><p class="muted" style="margin-top:8px">控えはGmailの「送信済み」に残ります。${results.some(r=>r.kind==='fax')?'FAXはeFaxが順に送信します。届かない場合はeFaxからのエラーメールが来ます。':''}</p>${results.some(r=>r.err)?'<p class="muted">失敗した分は、宛先を確認してもう一度お試しください。</p>':''}`});
+    await dialog({title:okN===results.length?`送信しました（${okN}件）`:`送信しました（${okN}/${results.length}件・失敗あり）`,ok:'閉じる',cancel:null,wide:results.length>1,body:`<div style="display:flex;flex-direction:column;gap:6px">${results.map(r=>r.err?`<div>❌ ${esc(r.label)} <span class="muted">${esc(r.to)}</span>：${esc(r.err)}</div>`:`<div>✅ ${r.kind==='fax'?'📠 FAX':'✉ メール'}　${esc(r.label)} <span class="muted">${esc(r.to)}</span></div>`).join('')}</div><p class="muted" style="margin-top:8px">控えはGmailの「送信済み」に残ります。${logErr?'<br>⚠ 送信ログに記録できませんでした（'+esc(logErr)+'）':'送信ログにも記録しました。'}${results.some(r=>r.kind==='fax')?'FAXはeFaxが順に送信します。届かない場合はeFaxからのエラーメールが来ます。':''}</p>${results.some(r=>r.err)?'<p class="muted">失敗した分は、宛先を確認してもう一度お試しください。</p>':''}`});
   }catch(e){console.error(e);busy(false);await dialog({title:'送信できませんでした',body:`<p>${esc((e&&e.message)||e)}</p><p class="muted">初回は「Gmailでメールを送信」の許可画面が出ます。許可しなかった場合はもう一度お試しください。</p>`,cancel:null});}
   busy(false);
 }
