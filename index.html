@@ -1113,8 +1113,9 @@ function parseRange(s,n){const set=new Set();for(const part of s.split(/[,、\s]
 // ---------- Google Drive 連携 ----------
 // ドライブの「アプリで開く」は ?state={"ids":[...],"action":"open"} を付けてこのページを開く。
 const DRIVE_CLIENT_ID=window.WOODCARE_DRIVE_CLIENT_ID||''; // Google Cloud の OAuth クライアントID（ウェブ アプリケーション）
-const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly https://www.googleapis.com/auth/spreadsheets.readonly';
+const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly https://www.googleapis.com/auth/spreadsheets.readonly';
 const GMAIL_SCOPE='https://www.googleapis.com/auth/gmail.compose';
+const GMAIL_SEND_SCOPE='https://www.googleapis.com/auth/gmail.send';
 const SHEETS_SCOPE='https://www.googleapis.com/auth/spreadsheets.readonly';
 const REL_SHEET_ID='1F_ttq78javG2cnznteeOUAk_T9i8GL9QpAOir9udoKI'; // 利用者別_関係事業所（毎朝 自動更新・⑧システム開発）
 const CONTACT_SCOPES=['https://www.googleapis.com/auth/contacts.readonly','https://www.googleapis.com/auth/contacts.other.readonly','https://www.googleapis.com/auth/directory.readonly'];
@@ -1312,6 +1313,12 @@ async function googleSearch(q){
   const res=await Promise.allSettled(calls);const rows=[];res.forEach(r=>{if(r.status==='fulfilled')rows.push(...peopleToRows(r.value));else console.warn(r.reason);});
   const seen=new Set();return rows.filter(r=>{const k=r.email||r.fax;if(seen.has(k))return false;seen.add(k);return true;});
 }
+async function sendMail(mime){ // Gmailの画面を挟まず、そのまま送る
+  await ensureScopes([GMAIL_SEND_SCOPE]);
+  const raw=b64utf8(mime).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  const r=await driveFetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({raw})});
+  return r.json();
+}
 async function createDraft(mime){
   await ensureGmailScope();
   const raw=b64utf8(mime).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -1328,9 +1335,9 @@ async function sendDialog(){
   const esc=t=>String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
   // 画面：送り方（2つの小さなボタン）→ 宛先（1つの欄で探して選ぶ）→ 件名・本文 → 細かい設定は折りたたみ
   const body=`
-    <div class="f" style="margin-bottom:8px">宛先 <span class="muted" style="font-size:11px">（✉ を押すとメール、📠 を押すとFAX（eFax）で送ります。送信はGmailの画面で確認してから）</span>
-      <div id="skChosen" hidden style="padding:6px 10px;border:1px solid var(--accent);border-radius:8px;background:rgba(122,82,48,.08);margin-bottom:6px"><div class="row" style="align-items:center;gap:8px"><b>送り先 <span id="skSelN">0</span>件</b><span class="muted" style="font-size:11px">（1件ずつ下書きを作ります）</span><button type="button" id="skClear" style="margin-left:auto;padding:0 8px">全部外す</button></div><div id="skSelList" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px"></div></div>
-      <div id="skPick"><input type="text" id="skQ" placeholder="名前で探す（利用者の関係先・宛先帳・Googleの連絡先）。✉／📠 を押して送り先に追加" style="width:100%" autocomplete="off">
+    <div class="f" style="margin-bottom:8px">宛先 <span class="muted" style="font-size:11px">（✉ を押すとメール、📠 を押すとFAX（eFax）で送ります。次の確認画面で「送信」を押すとそのまま送られます）</span>
+      <div id="skChosen" hidden style="padding:6px 10px;border:1px solid var(--accent);border-radius:8px;background:rgba(122,82,48,.08);margin-bottom:6px"><div class="row" style="align-items:center;gap:8px"><b>送り先 <span id="skSelN">0</span>件</b><span class="muted" style="font-size:11px">（1件ずつ送ります）</span><button type="button" id="skClear" style="margin-left:auto;padding:0 8px">全部外す</button></div><div id="skSelList" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px"></div></div>
+      <div id="skPick"><input type="text" id="skQ" placeholder="名前で探す／メールアドレスやFAX番号を直接入れてEnterで追加" style="width:100%" autocomplete="off">
       <div id="skHits" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:4px"></div>
       <div class="row" style="gap:10px;margin-top:4px;font-size:12px"><a href="#" id="skManualLink" class="muted">見つからない → 直接入力する</a><a href="#" id="skUserLink" class="muted">利用者：<span id="skUserName">（未判定）</span></a></div></div>
       <div id="skManual" hidden style="margin-top:6px">
@@ -1380,6 +1387,7 @@ async function sendDialog(){
       box.querySelectorAll('.hit[data-u]').forEach(h=>h.onclick=()=>{$('#skUser').value=h.dataset.u;$('#skUserName').textContent=h.dataset.u;$('#skQ').value='';render();});
       box.querySelectorAll('.chip[data-i]').forEach(bt=>bt.onclick=()=>{const c=all[+bt.dataset.i];const k=bt.dataset.k;toggle({label:c.label,kind:k,to:k==='mail'?c.mail:c.fax});});
       const ab=$('#skAllRel');if(ab)ab.onclick=()=>{const items=JSON.parse(box.dataset.rel||'[]');items.forEach(c=>{const m=(c.mail||'').split(/[、,]/)[0].trim();const t=m?{label:c.label,kind:'mail',to:m}:(c.fax?{label:c.label,kind:'fax',to:c.fax}:null);if(t&&!has(t))sel.push(t);});renderSel();render();};};
+    $('#skQ').onkeydown=e=>{if(e.key!=='Enter')return;e.preventDefault();const v=$('#skQ').value.trim();if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)){toggle({label:'直接入力',kind:'mail',to:v});$('#skQ').value='';render();}else if(faxAddr(v)&&/^[\d\-+() 　]+$/.test(v)){toggle({label:'直接入力',kind:'fax',to:v});$('#skQ').value='';render();}else{const first=$('#skHits .chip[data-i]');if(first)first.click();}};
     $('#skQ').oninput=()=>{render();clearTimeout(gTimer);const q=$('#skQ').value.trim();if(!q){gRows=[];return;}gTimer=setTimeout(async()=>{const seq=++gSeq;try{const r=await googleSearch(q);if(seq!==gSeq)return;gRows=r;render();}catch(e){console.warn(e);}},350);};
     loadRelations().then(d=>{relData=d;const g=guessUser(d.by);if(g){$('#skUser').value=d.by[g].name;$('#skUserName').textContent=d.by[g].name;}render();}).catch(e=>{console.warn(e);relData={by:{}};$('#skUserName').textContent='（表を読めません）';render();});
     render();
@@ -1401,16 +1409,16 @@ async function sendDialog(){
   busy(true,'PDFを作成中…');
   try{const bytes=await buildPdf(state.pages.map((_,i)=>i));busy(false);
     const list=targets.map(c=>`<li>${c.kind==='fax'?'📠 FAX':'✉ メール'}　${esc(c.label)}　<span class="muted">${esc(c.to)}${c.kind==='fax'?'（'+esc(c.addr)+'）':''}</span></li>`).join('');
-    const ok2=await dialog({title:`この内容で下書きを${targets.length}件作ります`,wide:true,ok:targets.length>1?`${targets.length}件の下書きを作る`:'Gmailの下書きを作る',body:`${await previewHtml(bytes)}<div style="font-size:12px"><div class="muted">送り先（1件ずつ別の下書きになります）</div><ul style="margin:4px 0 8px 18px;padding:0">${list}</ul><div style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px"><span class="muted">件名</span><span>${esc(subject)}</span><span class="muted">添付</span><span>${esc(fn)}　${(bytes.length/1024).toFixed(0)} KB・${state.pages.length}ページ</span></div></div>`});
+    const ok2=await dialog({title:`この内容で送信します（${targets.length}件）`,wide:true,ok:targets.length>1?`${targets.length}件を送信する`:'送信する',cancel:'戻る',body:`${await previewHtml(bytes)}<div style="font-size:12px"><div class="muted">送り先（1件ずつ別のメール／FAXとして送ります。この「送信」を押すとGmailの画面を開かずにそのまま送られます）</div><ul style="margin:4px 0 8px 18px;padding:0">${list}</ul><div style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px"><span class="muted">件名</span><span>${esc(subject)}</span><span class="muted">添付</span><span>${esc(fn)}　${(bytes.length/1024).toFixed(0)} KB・${state.pages.length}ページ</span></div></div>`});
     if(!ok2){msg('送信を取りやめました');return;}
     const results=[];
-    for(let i=0;i<targets.length;i++){const c=targets[i];busy(true,`Gmailの下書きを作成中…（${i+1}/${targets.length}）`);
-      try{const d=await createDraft(buildMime({to:c.addr,subject,body:bodyTxt,fname:fn,bytes}));const mid=d&&d.message&&d.message.id;results.push({...c,url:mid?`https://mail.google.com/mail/u/0/#drafts?compose=${mid}`:'https://mail.google.com/mail/u/0/#drafts'});}
+    for(let i=0;i<targets.length;i++){const c=targets[i];busy(true,`送信中…（${i+1}/${targets.length}）`);
+      try{const d=await sendMail(buildMime({to:c.addr,subject,body:bodyTxt,fname:fn,bytes}));if(!d||!d.id)throw new Error('送信の応答がありません');results.push({...c,id:d.id});}
       catch(e){console.error(e);results.push({...c,err:(e&&e.message)||String(e)});}}
     busy(false);
     const okN=results.filter(r=>!r.err).length;
-    await dialog({title:`下書きができました（${okN}/${results.length}件）`,ok:'閉じる',cancel:null,wide:results.length>1,body:`<p>Gmailの下書きにPDFを添付しました。<b>1件ずつGmailで開いて内容を確認し「送信」</b>を押してください。</p><div style="display:flex;flex-direction:column;gap:6px">${results.map(r=>r.err?`<div>❌ ${esc(r.label)}：${esc(r.err)}</div>`:`<div class="row" style="align-items:center;gap:8px"><a href="${r.url}" target="_blank" rel="noopener"><button type="button" class="accent" style="padding:4px 10px">Gmailで開く</button></a><span>${r.kind==='fax'?'📠':'✉'} ${esc(r.label)} <span class="muted">${esc(r.to)}</span></span></div>`).join('')}</div><p class="muted" style="margin-top:8px">${results.some(r=>r.kind==='fax')?'FAXは、eFaxに登録してある送信用メールアドレス（自分のGmail）から送る必要があります。':''}送信後の控えはGmailの「送信済み」に残ります。</p>`});
-  }catch(e){console.error(e);busy(false);await dialog({title:'下書きを作れませんでした',body:`<p>${esc((e&&e.message)||e)}</p><p class="muted">初回は「Gmailの下書き作成」の許可画面が出ます。許可しなかった場合はもう一度お試しください。</p>`,cancel:null});}
+    await dialog({title:okN===results.length?`送信しました（${okN}件）`:`送信しました（${okN}/${results.length}件・失敗あり）`,ok:'閉じる',cancel:null,wide:results.length>1,body:`<div style="display:flex;flex-direction:column;gap:6px">${results.map(r=>r.err?`<div>❌ ${esc(r.label)} <span class="muted">${esc(r.to)}</span>：${esc(r.err)}</div>`:`<div>✅ ${r.kind==='fax'?'📠 FAX':'✉ メール'}　${esc(r.label)} <span class="muted">${esc(r.to)}</span></div>`).join('')}</div><p class="muted" style="margin-top:8px">控えはGmailの「送信済み」に残ります。${results.some(r=>r.kind==='fax')?'FAXはeFaxが順に送信します。届かない場合はeFaxからのエラーメールが来ます。':''}</p>${results.some(r=>r.err)?'<p class="muted">失敗した分は、宛先を確認してもう一度お試しください。</p>':''}`});
+  }catch(e){console.error(e);busy(false);await dialog({title:'送信できませんでした',body:`<p>${esc((e&&e.message)||e)}</p><p class="muted">初回は「Gmailでメールを送信」の許可画面が出ます。許可しなかった場合はもう一度お試しください。</p>`,cancel:null});}
   busy(false);
 }
 // ---------- ページを整理（Acrobatの「ページを整理」相当） ----------
