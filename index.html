@@ -1298,8 +1298,8 @@ const ANSWER_URL='https://script.google.com/macros/s/AKfycbylQuj37QVQ_ISHRj5EFOf
 const ANSWER_SECRET='wcpdf-2026-kin-igei';
 async function answerToken(id){const b=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(id+ANSWER_SECRET)));return Array.from(b.slice(0,5)).map(x=>('0'+x.toString(16)).slice(-2)).join('');}
 async function answerLinks(id,kind){const t=await answerToken(id);const u=a=>`${ANSWER_URL}?id=${encodeURIComponent(id)}&a=${encodeURIComponent(a)}&t=${t}`;
-  if(kind==='担当者会議')return `\n\n――― 出欠のご返事は、どちらかを押すだけで届きます（返信メール不要） ―――\n▶ 出席する： ${u('出席')}\n▶ 欠席する： ${u('欠席')}\n（押せない場合は、このメールに「出席」「欠席」とご記入のうえ返信してください）`;
-  return `\n\n――― ご返事は、このメールへの返信、または下のリンクを押すだけでも届きます ―――\n▶ 対応しました／返事済み： ${u('返事済み')}`;} // 返事の自動追跡用：メールの返信がここにも届くようにする（Reply-To）
+  if(kind==='担当者会議')return `\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n▶ 出欠のご回答はこちら（ボタンを押すだけ・返信メール不要）\n${u('form')}\n━━━━━━━━━━━━━━━━━━━━━━━━\n開いた画面で「出席」「欠席」を選べます。ご意見も同じ画面に書けます。\n（開けない場合は、このメールに「出席」「欠席」とご記入のうえ返信してください）`;
+  return `\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n▶ ご返事はこちら（ボタンを押すだけ）：${u('form')}\n━━━━━━━━━━━━━━━━━━━━━━━━\n（このメールへの返信でも届きます）`;} // 返事の自動追跡用：メールの返信がここにも届くようにする（Reply-To）
 function buildMime({to,subject,body,fname,bytes,trackId,track}){
   const bd='----woodcare'+Date.now().toString(36);
   const extra=[];if(trackId)extra.push(`Message-ID: <wcpdf-${trackId}@woodcare7.com>`);if(track&&TRACK_MAIL){const me=(localStorage.getItem(EMAIL_KEY)||'').trim();const tag=TRACK_MAIL.replace('@',`+wcpdf-${trackId}@`);/* 返事の自動追跡用：Gmailの「+タグ」で送信IDを返信先に埋め込む（相手が返信すると宛先に残る） */extra.push(`Reply-To: ${me&&me!==TRACK_MAIL?me+', ':''}${tag}`);}
