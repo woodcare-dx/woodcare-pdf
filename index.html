@@ -245,6 +245,7 @@ span#docname:empty{display:none}
     <div class="grp"><span class="glabel">ページ</span>
       <button id="btnRotL" title="左に90°回転">↶ 回転</button>
       <button id="btnRotR" title="右に90°回転">回転 ↷</button>
+      <button id="btnRotAll" title="開いている全ページを一度に回転">全ページ回転 ↷</button>
       <button id="btnDelPage">ページ削除</button>
       <button id="btnSaveSel" title="全ページを一覧で見ながら、削除・回転・並べ替え・抜き出しをする">ページを整理</button>
       <button id="btnOcr" title="スキャン・FAXの画像PDFの文字を読み取り、検索・コピー・文字消去ができるようにする">文字認識(OCR)</button>
@@ -298,7 +299,7 @@ span#docname:empty{display:none}
 <div id="org" hidden>
   <div class="bar">
     <strong>ページを整理</strong><span class="count" id="orgCount"></span>
-    <span class="glabel">選択</span><button id="orgAll">すべて選択</button><button id="orgNone">選択解除</button>
+    <span class="glabel">選択</span><button id="orgAll">すべて選択</button><button id="orgNone">選択解除</button><button id="orgSelLand" title="横向き（幅＞高さ）のページだけを選ぶ">横向きを選択</button><button id="orgSelPort" title="縦向きのページだけを選ぶ">縦向きを選択</button>
     <span class="glabel">選んだページを</span><button id="orgRotL">↶ 回転</button><button id="orgRotR">回転 ↷</button><button id="orgDel">削除</button><span class="glabel" style="margin-left:8px">並べ替え</span><button id="orgFirst" title="選んだページを先頭へ">⇤ 先頭</button><button id="orgPrev" title="選んだページを1つ前へ（Ctrl+←）">◀ 前へ</button><button id="orgNext" title="選んだページを1つ後ろへ（Ctrl+→）">後ろへ ▶</button><button id="orgLastBtn" title="選んだページを末尾へ">末尾 ⇥</button><button id="orgMoveTo" title="ページ番号を指定して移動">番号を指定…</button><button id="orgExtract" class="accent">抜き出して保存</button>
     <span class="sp"></span>
     <button id="orgUndo">元に戻す</button><button id="orgClose">閉じる</button>
@@ -1433,7 +1434,8 @@ function renderOrg(){
   $('#orgUndo').disabled=!state.history.length;
   state.pages.forEach((pg,i)=>{
     const d=document.createElement('div');d.className='ocard'+(orgSel.has(pg.id)?' sel':'');d.draggable=true;d.title='クリックで選択、Shift+クリックで範囲選択、Ctrl+クリックで追加選択、ダブルクリックで開く。ドラッグで並べ替え（複数選択のまま動かせます）';
-    const chk=document.createElement('div');chk.className='chk';chk.textContent='✓';
+    const chk=document.createElement('div');chk.className='chk';chk.textContent='✓';chk.title='チェックで追加・解除（複数ページをまとめて回転・削除できます）';
+    chk.onclick=e=>{e.stopPropagation();orgSel.has(pg.id)?orgSel.delete(pg.id):orgSel.add(pg.id);orgLast=i;renderOrg();};
     const acts=document.createElement('div');acts.className='acts';acts.innerHTML='<button data-a="l" title="左に回転">↶</button><button data-a="r" title="右に回転">↷</button><button data-a="d" title="このページを削除">削除</button>';
     acts.onclick=e=>{e.stopPropagation();const a=e.target.dataset.a;if(!a)return;pushHistory();if(a==='d'){state.pages.splice(i,1);state.cur=Math.min(state.cur,state.pages.length-1);}else pg.rot=(pg.rot+(a==='l'?-90:90)+360)%360;renderOrg();};
     const n=document.createElement('div');n.className='n';n.textContent=`${i+1}${pg.rot?' ・'+pg.rot+'°':''}`;
@@ -1468,6 +1470,8 @@ $('#orgMoveTo').onclick=async()=>{const idx=orgIdx();if(!idx.length)return msg('
   // n ページ目になるように：移動後の位置を計算（自分たちを除いた並びで n-1 番目の前）
   const ids=new Set(idx.map(i=>state.pages[i].id));const rest=state.pages.filter(p=>!ids.has(p.id));const target=rest[Math.min(n-1,rest.length)];orgMoveTo(target?state.pages.indexOf(target):state.pages.length);};
 $('#orgAll').onclick=()=>{state.pages.forEach(p=>orgSel.add(p.id));renderOrg();};
+$('#orgSelLand').onclick=()=>{orgSel.clear();state.pages.forEach(p=>{const r=rotSize(p);if(r.w>r.h)orgSel.add(p.id);});renderOrg();if(!orgSel.size)msg('横向きのページはありません');};
+$('#orgSelPort').onclick=()=>{orgSel.clear();state.pages.forEach(p=>{const r=rotSize(p);if(r.w<=r.h)orgSel.add(p.id);});renderOrg();};
 $('#orgNone').onclick=()=>{orgSel.clear();renderOrg();};
 $('#orgRotL').onclick=()=>{const idx=orgIdx();if(!idx.length)return msg('回転するページを選んでください');pushHistory();idx.forEach(i=>{const p=state.pages[i];p.rot=(p.rot+270)%360;});renderOrg();};
 $('#orgRotR').onclick=()=>{const idx=orgIdx();if(!idx.length)return msg('回転するページを選んでください');pushHistory();idx.forEach(i=>{const p=state.pages[i];p.rot=(p.rot+90)%360;});renderOrg();};
@@ -1579,7 +1583,8 @@ async function burnOcr(doc,page,vp,pg){
     try{page.drawText(w.str,{x:px,y:py,size,font});}catch(e){/* フォントにない字は飛ばす */}}
   page.pushOperators(popGraphicsState());
 }
-$('#btnRotL').onclick=()=>rotatePage(-90);$('#btnRotR').onclick=()=>rotatePage(90);$('#btnDelPage').onclick=deletePage;
+$('#btnRotL').onclick=()=>rotatePage(-90);$('#btnRotR').onclick=()=>rotatePage(90);
+$('#btnRotAll').onclick=()=>{if(!state.pages.length)return;pushHistory();state.pages.forEach(p=>p.rot=(p.rot+90)%360);renderThumbs();fitWidth();msg(`全${state.pages.length}ページを右に回転しました（「元に戻す」で戻せます）`);};$('#btnDelPage').onclick=deletePage;
 $('#btnZoomIn').onclick=()=>{state.zoom=Math.min(4,state.zoom*1.2);showPage(state.cur);};
 $('#btnZoomOut').onclick=()=>{state.zoom=Math.max(.2,state.zoom/1.2);showPage(state.cur);};
 $('#btnFit').onclick=fitWidth;
