@@ -10,7 +10,8 @@
 .swo{display:inline-flex;align-items:center;gap:2px;font-size:11px;color:#888;cursor:pointer}
 .swo input[type=color]{width:22px;height:22px;padding:0;border:none;background:none;cursor:pointer}
 .chip{padding:3px 8px;border-radius:14px;border:1px solid var(--line);background:transparent;font-size:12px;cursor:pointer;max-width:260px;overflow:hidden;text-overflow:ellipsis}
-.chip:hover{border-color:var(--accent,#7a5230);color:var(--accent,#7a5230)}
+.chip:hover{border-color:var(--accent,#7a5230);color:var(--accent,#7a5230);background:rgba(122,82,48,.08)}
+.chip.add{border-style:dashed}.chip.add::before{content:'＋ ';font-weight:700}.chip.on::before{content:'✓ ';font-weight:700}
 .chip.on{background:var(--accent,#7a5230);color:#fff;border-color:var(--accent,#7a5230)}
 .chip.on .muted{color:#fff;opacity:.85}
 .seg{padding:8px 16px;border-radius:20px;border:1px solid var(--line);background:transparent;font-size:14px;cursor:pointer}
@@ -1357,7 +1358,7 @@ async function sendDialog(){
   const body=`
     <div class="f" style="margin-bottom:8px">宛先 <span class="muted" style="font-size:11px">（送りたいアドレスやFAX番号の枠を押すと送り先に入ります。✉＝メール、📠＝FAX（eFax）。次の確認画面で「送信」を押すとそのまま送られます）</span>
       <div id="skChosen" hidden style="padding:6px 10px;border:1px solid var(--accent);border-radius:8px;background:rgba(122,82,48,.08);margin-bottom:6px"><div class="row" style="align-items:center;gap:8px"><b>送り先 <span id="skSelN">0</span>件</b><span class="muted" style="font-size:11px">（何件でもまとめて送れます。宛先ごとに別々のメール／FAXになります）</span><button type="button" id="skClear" style="margin-left:auto;padding:0 8px">全部外す</button></div><div id="skSelList" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px"></div></div>
-      <div id="skPick"><input type="text" id="skQ" placeholder="名前で探す／メールアドレスやFAX番号を直接入れてEnterで追加" style="width:100%" autocomplete="off">
+      <div id="skPick"><input type="text" id="skQ" placeholder="🔍 利用者名・事業所名・担当者名で探す（メールアドレスやFAX番号を入れてEnterでも追加）" style="width:100%" autocomplete="off">
       <div id="skHits" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:4px"></div>
       <div class="row" style="gap:10px;margin-top:4px;font-size:12px"><a href="#" id="skManualLink" class="muted">見つからない → 直接入力する</a><a href="#" id="skUserLink" class="muted">利用者：<span id="skUserName">（未判定）</span></a></div></div>
       <div id="skManual" hidden style="margin-top:6px">
@@ -1387,13 +1388,13 @@ async function sendDialog(){
     let relData=null,gRows=[],gTimer=null,gSeq=0;
     // 1行＝1つの相手。右に ✉メール と 📠FAX のボタンを並べ、押した方の手段で送る
     const rowWith=(all,c)=>{const m=(c.mail||'').split(/[、,]/)[0].trim(),f=c.fax||'';if(!m&&!f)return '';const i=all.push({label:c.label,mail:m,fax:f})-1;
-      return `<div class="hit" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 10px;border-bottom:1px solid var(--line)"><span><b>${esc(c.label)}</b>${c.sub?`　<span class="muted">${esc(c.sub)}</span>`:''}</span><span style="display:flex;gap:6px;white-space:nowrap">${m?`<button type="button" class="chip${has({kind:'mail',to:m})?' on':''}" data-i="${i}" data-k="mail" title="メールで送る（押すと送り先に追加／もう一度で外す）">✉ ${esc(m)}</button>`:''}${f?`<button type="button" class="chip${has({kind:'fax',to:f})?' on':''}" data-i="${i}" data-k="fax" title="FAXで送る（eFax）（押すと送り先に追加／もう一度で外す）">📠 ${esc(f)}</button>`:''}</span></div>`;};
+      return `<div class="hit" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 10px;border-bottom:1px solid var(--line)"><span><b>${esc(c.label)}</b>${c.sub?`　<span class="muted">${esc(c.sub)}</span>`:''}</span><span style="display:flex;gap:6px;white-space:nowrap">${m?`<button type="button" class="chip ${has({kind:'mail',to:m})?'on':'add'}" data-i="${i}" data-k="mail" title="押すと送り先に追加（もう一度押すと外す）">✉ ${esc(m)}</button>`:''}${f?`<button type="button" class="chip ${has({kind:'fax',to:f})?'on':'add'}" data-i="${i}" data-k="fax" title="押すと送り先に追加（もう一度押すと外す）">📠 ${esc(f)}</button>`:''}</span></div>`;};
     const head=t=>`<div class="muted" style="padding:3px 10px;font-size:11px;background:rgba(128,128,128,.08)">${t}</div>`;
     const render=()=>{const q=norm($('#skQ').value);const box=$('#skHits');const parts=[];const all=[];
       // 1. 関係先
       const u=relData&&relData.by[normName($('#skUser').value)];
       if(u){const items=[...u.rows.map(r=>({label:r.org,sub:r.kind,mail:r.mail,fax:r.fax})),...u.fam.map(f=>({label:`${f.who||''}（${f.rel||'家族'}）`,sub:'家族',mail:f.mail,fax:''}))].filter(c=>(c.mail||c.fax)&&(!q||norm(c.label).includes(q)));
-        if(items.length){parts.push(head(`${esc(u.name)} さんの関係先（提供票 ${esc(u.ym||'')}）<button type="button" id="skAllRel" class="chip" style="margin-left:8px">関係先すべてに送る（メール優先・無ければFAX）</button>`));items.forEach(c=>parts.push(rowWith(all,c)));box.dataset.rel=JSON.stringify(items);}else delete box.dataset.rel;}
+        if(items.length){parts.push(head(`${esc(u.name)} さんの関係先（提供票 ${esc(u.ym||'')}）　<span style="opacity:.8">✉／📠 を押すと送り先に入ります</span><button type="button" id="skAllRel" class="chip" style="margin-left:8px">関係先すべてに送る（メール優先・無ければFAX）</button>${q?'<a href="#" id="skBack" style="margin-left:8px">× 検索をやめて関係先だけ表示</a>':''}`));items.forEach(c=>parts.push(rowWith(all,c)));box.dataset.rel=JSON.stringify(items);}else delete box.dataset.rel;}
       // 1b. 利用者の候補
       if(q&&relData){const us=Object.values(relData.by).filter(x=>normName(x.name)!==normName($('#skUser').value)&&norm(x.name).includes(q)).slice(0,5);
         if(us.length){parts.push(head('利用者を選ぶ → その人の関係先を表示'));us.forEach(x=>parts.push(`<div class="hit" data-u="${esc(x.name)}" style="padding:5px 10px;cursor:pointer;border-bottom:1px solid var(--line)">👤 ${esc(x.name)} <span class="muted">（${x.rows.length}件の関係先）</span></div>`));}}
@@ -1403,10 +1404,13 @@ async function sendDialog(){
         const g=gRows.filter(c=>c.email||c.fax);
         if(g.length){parts.push(head('Googleの連絡先'));g.slice(0,20).forEach(c=>parts.push(rowWith(all,{label:c.name,mail:c.email,fax:c.fax})));}}
       const html=parts.filter(Boolean).join('');
-      if(!html){box.innerHTML=`<div class="muted" style="padding:8px 10px;font-size:12px">${q?'見つかりません。「直接入力する」から入れられます':(relData?'利用者が判定できません。名前を入力して探してください':'読み込み中…')}</div>`;return;}
+      if(!html){box.innerHTML=`<div class="muted" style="padding:8px 10px;font-size:12px">${q?'見つかりません。「直接入力する」から入れられます':(relData?'利用者が判定できません。上の欄に利用者名・事業所名・担当者名・番号を入れて探してください':'読み込み中…')}</div>`;return;}
       box.innerHTML=html;
       box.querySelectorAll('.hit[data-u]').forEach(h=>h.onclick=()=>{$('#skUser').value=h.dataset.u;$('#skUserName').textContent=h.dataset.u;$('#skQ').value='';render();});
-      box.querySelectorAll('.chip[data-i]').forEach(bt=>bt.onclick=()=>{const c=all[+bt.dataset.i];const k=bt.dataset.k;toggle({label:c.label,kind:k,to:k==='mail'?c.mail:c.fax});});
+      box.querySelectorAll('.chip[data-i]').forEach(bt=>bt.onclick=()=>{const c=all[+bt.dataset.i];const k=bt.dataset.k;const t={label:c.label,kind:k,to:k==='mail'?c.mail:c.fax};const adding=!has(t);toggle(t);
+        if(adding){$('#skQ').value='';render();msg(`${c.label} を${k==='fax'?'FAX':'メール'}で送り先に入れました。続けて次の相手を探せます`);}
+        setTimeout(()=>$('#skQ').focus(),0);});
+      const bk2=$('#skBack');if(bk2)bk2.onclick=e=>{e.preventDefault();$('#skQ').value='';render();$('#skQ').focus();};
       const ab=$('#skAllRel');if(ab)ab.onclick=()=>{const items=JSON.parse(box.dataset.rel||'[]');items.forEach(c=>{const m=(c.mail||'').split(/[、,]/)[0].trim();const t=m?{label:c.label,kind:'mail',to:m}:(c.fax?{label:c.label,kind:'fax',to:c.fax}:null);if(t&&!has(t))sel.push(t);});renderSel();render();};};
     $('#skQ').onkeydown=e=>{if(e.key!=='Enter')return;e.preventDefault();const v=$('#skQ').value.trim();if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)){toggle({label:'直接入力',kind:'mail',to:v});$('#skQ').value='';render();}else if(faxAddr(v)&&/^[\d\-+() 　]+$/.test(v)){toggle({label:'直接入力',kind:'fax',to:v});$('#skQ').value='';render();}else{const first=$('#skHits .chip[data-i]');if(first)first.click();}};
     $('#skQ').oninput=()=>{render();clearTimeout(gTimer);const q=$('#skQ').value.trim();if(!q){gRows=[];return;}gTimer=setTimeout(async()=>{const seq=++gSeq;try{const r=await googleSearch(q);if(seq!==gSeq)return;gRows=r;render();}catch(e){console.warn(e);}},350);};
