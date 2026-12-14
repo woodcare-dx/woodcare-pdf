@@ -1481,7 +1481,7 @@ async function sendDialog(pre){
     <div class="row" style="gap:6px;align-items:center;margin-top:6px"><span>本文</span><select id="skSnip" style="flex:1;max-width:260px"><option value="">定型文を入れる…</option>${snips.map((x,i)=>`<option value="${i}">${esc(x.name||x.text.slice(0,20))}</option>`).join('')}</select></div>
     <textarea id="skBody" rows="5" style="width:100%">${esc(last.body||'')}</textarea>
     <details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:12px">添付ファイル名を変える</summary><input type="text" id="skFn" value="${esc(fname)}" style="width:100%;margin-top:4px"></details>
-    <label class="row" style="margin-top:10px;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="skWait" checked>返事を待つ（<span id="skDaysWrap"><input type="number" id="skDays" value="14" min="1" max="60" style="width:52px">日たっても</span><span id="skDueWrap" hidden>上の「返事の期限」までに</span>返事がなければ「未返信」として知らせます）</label>`;
+    <label class="row" style="margin-top:10px;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="skWait" checked>返事を待つ（<input type="number" id="skDays" value="14" min="1" max="60" style="width:52px">日たっても返事がなければ「未返信」として知らせます<span id="skDueWrap" hidden>。上の「返事の期限」と連動します</span>）</label>`;
   const sel=[]; // 送り先（複数可）{label,kind,to}
   if(pre&&pre.sel)pre.sel.forEach(c=>sel.push(c));
   const ok=await dialog({title:'外部へ送信',wide:true,ok:'PDFを作って確認する',body,onOpen:()=>{
@@ -1535,10 +1535,16 @@ async function sendDialog(pre){
     $('#skMaddSel').onclick=()=>{const name=$('#skMname').value.trim()||'直接入力',em=$('#skTo').value.trim(),num=$('#skFnum').value.trim();if(/@/.test(em))toggle({label:name,kind:'mail',to:em});else if(faxAddr(num))toggle({label:name,kind:'fax',to:num});else msg('メールアドレスかFAX番号を入れてください');};
     $('#skMadd').onclick=()=>{const name=$('#skMname').value.trim(),em=$('#skTo').value.trim(),num=$('#skFnum').value.trim();if(!name||(!/@/.test(em)&&!faxAddr(num))){msg('相手の名前と、メールアドレスかFAX番号を入れてください');return;}add(name,/@/.test(em)?em:'',faxAddr(num)?num:'');};
     $('#skSnip').onchange=()=>{const x=loadSnips()[+$('#skSnip').value];if(x){const ta=$('#skBody');ta.value=(ta.value?ta.value.replace(/\s*$/,'')+'\n':'')+expandSnippet(x.text);}$('#skSnip').value='';};
-    const kindUI=()=>{const k=$('#skKind').value;$('#skMeet').hidden=k!=='担当者会議';$('#skDaysWrap').hidden=k==='担当者会議';$('#skDueWrap').hidden=k!=='担当者会議';if(k==='連絡'){$('#skWait').checked=false;}else{$('#skWait').checked=true;}
+    const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    const today0=()=>{const t=new Date();t.setHours(0,0,0,0);return t;};
+    // 担当者会議：「返事の期限」と「○日」を連動させる（どちらを変えても片方が追従）
+    const syncDays=()=>{const v=$('#skMeetDue').value;if(!v)return;const n=Math.round((new Date(v+'T00:00:00')-today0())/86400e3);if(n>=1)$('#skDays').value=n;};
+    const syncDue=()=>{const n=+$('#skDays').value;if(!(n>=1))return;const d=today0();d.setDate(d.getDate()+n);$('#skMeetDue').value=ymd(d);};
+    $('#skMeetDue').onchange=syncDays;$('#skDays').onchange=()=>{if($('#skKind').value==='担当者会議')syncDue();};
+    const kindUI=()=>{const k=$('#skKind').value;$('#skMeet').hidden=k!=='担当者会議';$('#skDueWrap').hidden=k!=='担当者会議';if(k==='担当者会議')syncDays();if(k==='連絡'){$('#skWait').checked=false;}else{$('#skWait').checked=true;}
       if(k==='担当者会議'){const u=$('#skUser').value.trim();if(!/担当者会議/.test($('#skSub').value))$('#skSub').value=`サービス担当者会議のご案内${u?'（'+u+' 様）':''}`;
         if(!$('#skBody').value.trim())$('#skBody').value=`お世話になっております。\n下記のとおりサービス担当者会議を開催いたします。ご出席の可否を、この返信にてお知らせください。\n\n日時：${$('#skMeetDate').value?$('#skMeetDate').value.replace(/-/g,'/')+'　　時　分〜':'　月　日（　）　時　分〜'}\n場所：\n議題：\n\nご都合がつかない場合は、ご意見をご記入のうえ返送をお願いいたします。`;}};
-    $('#skKind').onchange=kindUI;$('#skMeetDate').onchange=()=>{const u=$('#skUser').value.trim();if($('#skMeetDate').value&&!$('#skMeetDue').value){const d=new Date($('#skMeetDate').value+'T00:00:00');d.setDate(d.getDate()-1);$('#skMeetDue').value=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}if($('#skKind').value==='担当者会議'){$('#skBody').value=$('#skBody').value.replace(/日時：[^\n]*/,`日時：${$('#skMeetDate').value.replace(/-/g,'/')}　　時　分〜`);}};
+    $('#skKind').onchange=kindUI;$('#skMeetDate').onchange=()=>{const u=$('#skUser').value.trim();if($('#skMeetDate').value&&!$('#skMeetDue').value){const d=new Date($('#skMeetDate').value+'T00:00:00');d.setDate(d.getDate()-1);$('#skMeetDue').value=ymd(d);syncDays();}if($('#skKind').value==='担当者会議'){$('#skBody').value=$('#skBody').value.replace(/日時：[^\n]*/,`日時：${$('#skMeetDate').value.replace(/-/g,'/')}　　時　分〜`);}};
     if(pre){if(pre.subject)$('#skSub').value=pre.subject;if(pre.user){$('#skUser').value=pre.user;$('#skUserName').textContent=pre.user;}if(pre.kind){$('#skKind').value=pre.kind;kindUI();}
       if(pre.mi){const m=pre.mi;if(m.date)$('#skMeetDate').value=m.date;if(m.start)$('#skMeetStart').value=m.start;if(m.end)$('#skMeetEnd').value=m.end;if(m.place)$('#skMeetPlace').value=m.place;if(m.agenda)$('#skMeetAgenda').value=m.agenda;if(m.date)$('#skMeetDate').dispatchEvent(new Event('change'));}
       renderSel();render();}
