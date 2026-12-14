@@ -1125,8 +1125,13 @@ async function appendSendLog(rows){
   await ensureScopes([SHEETS_SCOPE]);
   const base=`https://sheets.googleapis.com/v4/spreadsheets/${LOG_SHEET_ID}`;
   try{const r=await driveFetch(`${base}/values/A1:A1`);const j=await r.json();if(!(j.values&&j.values[0]&&j.values[0][0]))rows=[LOG_HEAD,...rows];}catch(e){}
-  const r=await driveFetch(`${base}/values/A1:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({values:rows})});
-  if(!r.ok)throw new Error('送信ログに書けませんでした '+r.status);
+  const post=()=>driveFetch(`${base}/values/A1:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({values:rows})});
+  try{await post();}catch(e){
+    if(!/403/.test(String(e&&e.message)))throw e;
+    /* 書き込み権限のない古いトークン → 取り直して1回だけやり直す */
+    drive.token=null;try{localStorage.removeItem(TOK_KEY);}catch(x){}await driveToken();
+    try{await post();}catch(e2){throw new Error('送信ログに書けませんでした（Googleの許可に「スプレッドシートの編集」がまだ含まれていません。しばらくしてからもう一度お試しください） '+(e2&&e2.message||''));}
+  }
 }
 const fmtDT=d=>`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
 const fmtD=d=>`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;
