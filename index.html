@@ -135,9 +135,9 @@ span#docname:empty{display:none}
 #modal{position:fixed;inset:0;background:rgba(10,14,22,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
 #modal .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);width:min(440px,100%);padding:16px;display:flex;flex-direction:column;gap:12px;max-height:92vh;overflow:auto}
 #modal .card.wide{width:min(720px,100%)}
-.pv{display:flex;gap:10px;overflow-x:auto;padding:10px;background:var(--panel2);border:1px solid var(--line);border-radius:8px}
+.pv{display:flex;gap:14px;overflow-x:auto;padding:10px;justify-content:safe center;background:var(--panel2);border:1px solid var(--line);border-radius:8px}
 .pv figure{margin:0;text-align:center;font-size:11px;color:var(--muted);flex:0 0 auto}
-.pv img{display:block;height:300px;max-width:none;background:#fff;box-shadow:var(--shadow);margin-bottom:4px;cursor:zoom-in}
+.pv img{display:block;height:min(72vh,1000px);max-width:none;background:#fff;box-shadow:var(--shadow);margin-bottom:4px;cursor:zoom-in}
 .pvbig{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out}
 .pvbig img{max-height:96vh;max-width:96vw;background:#fff;box-shadow:0 8px 40px #000}
 .pvbig .cap{position:absolute;top:10px;left:0;right:0;text-align:center;color:#fff;font-size:13px}
@@ -1327,7 +1327,7 @@ let gcWarm=false;
 const REL_KEY='woodcare-pdf-rel';
 const normName=t=>String(t||'').replace(/[\s　]/g,'').replace(/[Ａ-Ｚａ-ｚ０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
 async function loadRelations(force){
-  try{if(!force){const c=JSON.parse(localStorage.getItem(REL_KEY)||'null');if(c&&Date.now()-c.t<6*3600e3)return c.d;}}catch(e){}
+  try{if(!force){const c=JSON.parse(localStorage.getItem(REL_KEY)||'null');if(c&&c.d&&c.d.addr&&Date.now()-c.t<6*3600e3)return c.d;}}catch(e){}
   await ensureScopes([SHEETS_SCOPE]);
   const get=async rng=>{const r=await driveFetch(`https://sheets.googleapis.com/v4/spreadsheets/${REL_SHEET_ID}/values/${encodeURIComponent(rng)}`);const j=await r.json();return j.values||[];};
   const rows=await get('関係事業所!A2:L');let fam=[];try{fam=await get('家族連絡先!A2:E');}catch(e){}
