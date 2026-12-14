@@ -137,7 +137,10 @@ span#docname:empty{display:none}
 #modal .card.wide{width:min(720px,100%)}
 .pv{display:flex;gap:10px;overflow-x:auto;padding:10px;background:var(--panel2);border:1px solid var(--line);border-radius:8px}
 .pv figure{margin:0;text-align:center;font-size:11px;color:var(--muted);flex:0 0 auto}
-.pv img{display:block;height:170px;max-width:none;background:#fff;box-shadow:var(--shadow);margin-bottom:4px}
+.pv img{display:block;height:300px;max-width:none;background:#fff;box-shadow:var(--shadow);margin-bottom:4px;cursor:zoom-in}
+.pvbig{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out}
+.pvbig img{max-height:96vh;max-width:96vw;background:#fff;box-shadow:0 8px 40px #000}
+.pvbig .cap{position:absolute;top:10px;left:0;right:0;text-align:center;color:#fff;font-size:13px}
 .pv .more{align-self:center;font-size:12px;color:var(--muted);padding:0 8px}
 #modal h2{margin:0;font-size:15px}
 #modal .body{display:flex;flex-direction:column;gap:10px;line-height:1.5}
@@ -1100,14 +1103,15 @@ async function buildPdf(indices){
   return out.save();
 }
 // 保存されるPDFそのものを小さく描いて見せる（回転・書き込み・墨消しを焼き込んだ後の姿）
+window.pvBig=function(img){const d=document.createElement('div');d.className='pvbig';d.innerHTML=`<div class="cap">クリックか Esc で閉じます</div><img src="${img.src}">`;const close=()=>{d.remove();document.removeEventListener('keydown',k);};const k=e=>{if(e.key==='Escape'){e.stopPropagation();close();}};d.onclick=close;document.addEventListener('keydown',k,true);document.body.appendChild(d);}
 async function previewHtml(bytes,max=10){
   const doc=await pdfjs.getDocument({data:bytes.slice(0)}).promise;
   const n=doc.numPages;let html='<div class="pv">';
   for(let i=1;i<=Math.min(n,max);i++){
-    const pg=await doc.getPage(i);const vp0=pg.getViewport({scale:1});const sc=170/vp0.height;const vp=pg.getViewport({scale:sc*2});
+    const pg=await doc.getPage(i);const vp0=pg.getViewport({scale:1});const sc=Math.min(1400/vp0.height,2);const vp=pg.getViewport({scale:sc});
     const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
     await pg.render({canvasContext:g,viewport:vp}).promise;
-    html+=`<figure><img src="${c.toDataURL('image/jpeg',.8)}" alt="${i}ページ目"><figcaption>${i} / ${n}</figcaption></figure>`;
+    html+=`<figure><img src="${c.toDataURL('image/jpeg',.85)}" alt="${i}ページ目" title="クリックで大きく表示" onclick="pvBig(this)"><figcaption>${i} / ${n}　🔍</figcaption></figure>`;
   }
   if(n>max)html+=`<div class="more">…ほか ${n-max} ページ</div>`;
   try{doc.destroy();}catch(e){}
