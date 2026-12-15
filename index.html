@@ -1621,6 +1621,7 @@ const SCHED_HEAD=['調整ID','作成日時','作成者','利用者','候補1','�
 const schedToken=id=>answerToken('s'+id);
 const schedUrl=(id,t,r,fam)=>fam?`${ANSWER_URL}?s=${encodeURIComponent(id)}&t=${t}&f=1`:`${ANSWER_URL}?s=${encodeURIComponent(id)}&t=${t}&r=${encodeURIComponent(r)}`;
 const candLabel=(d,s,e)=>{if(!d)return '';const dt=new Date(d+'T00:00:00');return `${d.replace(/-/g,'/')}（${youbi(dt)}）${s||''}〜${e||''}`;};
+const warekiC=c=>String(c||'').replace(/(\d{4})\/(\d{1,2})\/(\d{1,2})/,(m,y,mo,d)=>{const r=+y-2018;return `令和${r===1?'元':r}年${+mo}月${+d}日`;}).replace(/(\D|^)0(\d:\d{2})/g,'$1$2');
 const parseCand=c=>{const m=String(c||'').match(/(\d{4})\/(\d{1,2})\/(\d{1,2}).*?(\d{1,2}:\d{2})〜(\d{1,2}:\d{2})?/);if(!m)return null;return {date:`${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`,start:m[4].padStart(5,'0'),end:(m[5]||'').padStart(5,'0')};};
 async function loadSched(){
   await ensureScopes([SHEETS_SCOPE]);
@@ -1654,8 +1655,8 @@ const CM_BY_MAIL={akiko:'宮城 秋子','k.ikebe':'池辺 賢児','r.nakamoto':'
 const schedIsAdmin=()=>/^tutomuigei@/.test(schedMe().mail);
 const myCmName=()=>CM_BY_MAIL[schedMe().mail.split('@')[0]]||'';
 const userIsMine=u=>{if(schedIsAdmin())return true;const cm=normName(myCmName());if(!cm)return true;return (u.rows||[]).some(r=>normName(r.cm)===cm);};
-function schedFamilyText(x,t){const me=schedMe();return `${x.user} 様のサービス担当者会議について、ご都合を伺いたく候補日をお送りします。\n下のリンクを開いて、候補日ごとに ○・△・× を押してください（30秒ほどで済みます）。\n\n${schedUrl(x.id,t,'家族',true)}\n\n${x.c.map((c,i)=>`候補${i+1}：${c}`).join('\n')}${x.place?'\n場所：'+x.place:''}\n\nウッドケア居宅介護支援事業所　${me.name||''}`;}
-function schedMailBody(x,t,label){const me=schedMe();return `${label} 様\n\nお世話になっております。ウッドケア居宅介護支援事業所の${me.name||''}です。\n${x.user} 様のサービス担当者会議について、下記の候補日でご都合を伺います。\n\n${x.c.map((c,i)=>`候補${i+1}：${c}`).join('\n')}${x.place?'\n場所：'+x.place:''}\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n▶ ご都合のご回答はこちら（○△×を押すだけ・返信メール不要）\n${schedUrl(x.id,t,label,false)}\n━━━━━━━━━━━━━━━━━━━━━━━━\n開いた画面で候補日ごとに ○・△・× を選べます。他の事業所のご都合も同じ画面で見られます。\n（開けない場合は、このメールに候補ごとの○△×をご記入のうえ返信してください）\n\n日程が決まりましたら、あらためて正式なご案内をお送りします。\n\n${OFFICE.name}（${OFFICE.corp}）\n${OFFICE.addr}\nTEL ${OFFICE.tel}　FAX ${OFFICE.fax}\nメール ${me.mail}`;}
+function schedFamilyText(x,t){const me=schedMe();return `${x.user} 様のサービス担当者会議について、ご都合を伺いたく候補日をお送りします。\n下のリンクを開いて、候補日ごとに ○・△・× を押してください（30秒ほどで済みます）。\n\n${schedUrl(x.id,t,'家族',true)}\n\n${x.c.map((c,i)=>`候補${i+1}：${warekiC(c)}`).join('\n')}${x.place?'\n場所：'+x.place:''}\n\nウッドケア居宅介護支援事業所　${me.name||''}`;}
+function schedMailBody(x,t,label){const me=schedMe();return `${label} 様\n\nお世話になっております。ウッドケア居宅介護支援事業所の${me.name||''}です。\n${x.user} 様のサービス担当者会議について、下記の候補日でご都合を伺います。\n\n${x.c.map((c,i)=>`候補${i+1}：${warekiC(c)}`).join('\n')}${x.place?'\n場所：'+x.place:''}\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n▶ ご都合のご回答はこちら（○△×を押すだけ・返信メール不要）\n${schedUrl(x.id,t,label,false)}\n━━━━━━━━━━━━━━━━━━━━━━━━\n開いた画面で候補日ごとに ○・△・× を選べます。他の事業所のご都合も同じ画面で見られます。\n（開けない場合は、このメールに候補ごとの○△×をご記入のうえ返信してください）\n\n日程が決まりましたら、あらためて正式なご案内をお送りします。\n\n${OFFICE.name}（${OFFICE.corp}）\n${OFFICE.addr}\nTEL ${OFFICE.tel}　FAX ${OFFICE.fax}\nメール ${me.mail}`;}
 // 事業所へメールで送る（宛先リストの mail があるもの・未送信のもの）
 async function schedSendMails(x){
   const t=await schedToken(x.id);const targets=x.to.filter(c=>c.to&&/@/.test(c.to)&&!c.sent);if(!targets.length){msg('メールで送る相手がありません');return x;}
@@ -1746,10 +1747,10 @@ async function schedNotifyDialog(x){
   busy(true,'記録中…');try{if(kind==='変更')await setSchedCells(x.row,{H:x.place,J:newFixed});else await setSchedCells(x.row,{I:'中止'});}catch(e){busy(false);msg(e.message||e);return;}busy(false);
   if(kind==='変更')x.fixed=newFixed;else x.status='中止';
   const addr=userAddr(x.user);const map=addr?mapsUrl(addr):'';
-  const head=kind==='変更'?`${x.user} 様のサービス担当者会議の日時が変更になりました。\n\n【変更前】${oldFixed}\n【変更後】${newFixed}${x.place?'\n場所：'+x.place:''}${map?'\n地図：'+map:''}`:`${x.user} 様のサービス担当者会議（${oldFixed}）は中止となりました。`;
+  const head=kind==='変更'?`${x.user} 様のサービス担当者会議の日時が変更になりました。\n\n【変更前】${warekiC(oldFixed)}\n【変更後】${warekiC(newFixed)}${x.place?'\n場所：'+x.place:''}${map?'\n地図：'+map:''}`:`${x.user} 様のサービス担当者会議（${warekiC(oldFixed)}）は中止となりました。`;
   const famTxt=`${head}${note?'\n\n'+note:''}\n\nお手数をおかけしますが、よろしくお願いいたします。\nウッドケア居宅介護支援事業所　${me.name||''}`;
   const mailBody=l=>`${l} 様\n\nお世話になっております。ウッドケア居宅介護支援事業所の${me.name||''}です。\n${head}${note?'\n\n'+note:''}\n\n${kind==='変更'?'お手数をおかけしますが、ご予定の調整をお願いいたします。改めてのご案内は別途お送りします。':'日程を改めて調整する際は、再度ご連絡いたします。'}\n\n${OFFICE.name}（${OFFICE.corp}）\n${OFFICE.addr}\nTEL ${OFFICE.tel}　FAX ${OFFICE.fax}\nメール ${me.mail}`;
-  const targets=x.to.filter(c=>c.to&&/@/.test(c.to));const subject=`【${kind}】サービス担当者会議（${x.user} 様）${kind==='変更'?' → '+newFixed:''}`;
+  const targets=x.to.filter(c=>c.to&&/@/.test(c.to));const subject=`【${kind}】サービス担当者会議（${x.user} 様）${kind==='変更'?' → '+warekiC(newFixed):''}`;
   let sent=0;const fam=x.to.some(c=>c.label==='家族');
   const body2=`${targets.length?`<div class="f">🏢 事業所へメール（${targets.length}件）<ul style="margin:4px 0 8px 18px;padding:0;font-size:13px">${targets.map(c=>`<li>✉ ${esc(c.label)} <span class="muted">${esc(c.to)}</span></li>`).join('')}</ul><pre style="white-space:pre-wrap;font-size:12px;max-height:30vh;overflow:auto;background:rgba(128,128,128,.08);padding:8px;border-radius:8px">${esc(mailBody(targets[0].label))}</pre><button type="button" id="scNmail">✉ この内容で${targets.length}件に送る</button></div>`:'<div class="muted">メールで送る事業所はありません（FAXのみの事業所は電話でお知らせください）</div>'}
     ${fam?`<div class="f" style="margin-top:10px">👨‍👩‍👧 ご家族へ（LINEに貼り付ける文章）<textarea id="scNfam" rows="6" style="width:100%;font-size:12px">${esc(famTxt)}</textarea><button type="button" id="scNcopy" style="margin-top:4px">📋 この文章をコピー</button></div>`:''}`;
@@ -1761,7 +1762,7 @@ async function schedNotifyDialog(x){
 async function schedListDialog(){
   document.activeElement&&document.activeElement.blur();
   if(!driveReady()){await dialog({title:'開けません',body:'<p>Googleログインの部品が読み込めていません。</p>',cancel:null});return;}
-  busy(true,'日程調整を読み込み中…');let rows=[];try{rows=await loadSched();}catch(e){busy(false);await dialog({title:'日程調整を読めません',body:`<p>${String(e.message||e)}</p>`,cancel:null});return;}busy(false);
+  busy(true,'日程調整を読み込み中…');let rows=[];try{rows=await loadSched();}catch(e){busy(false);const again=await dialog({title:'日程調整を読めません',ok:'もう一度（ログインして）開く',cancel:'閉じる',body:`<p>${String(e.message||e)}</p><p class="muted" style="font-size:12px">ログイン画面がブラウザに止められた場合があります。下のボタンを押すと開き直します。</p>`});if(again)schedListDialog();return;}busy(false);
   const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');const me=schedMe().mail;
   let f={mine:true,open:true};let next=null;
   const shortC=c=>String(c).replace(/^\d{4}\//,'').replace(/〜.*$/,'〜');
@@ -1998,7 +1999,10 @@ if(ds&&ds.ids&&ds.ids.length){
 (function(){const v=new URLSearchParams(location.search).get('view');if(!v)return;
   let mi=null;try{const q=new URLSearchParams(location.search).get('mi');if(q)mi=JSON.parse(q);}catch(e){}
   const run=()=>{if(v==='sendlog')sendLogDialog();else if(v==='sched')schedListDialog();else if(v==='schednew')schedNewDialog(mi?{user:mi.user||''}:null);else if(v==='meeting')sendDialog({kind:'担当者会議',...(mi?{mi,user:mi.user||''}:{})});else if(v==='send')sendDialog();};
-  if(ds&&ds.ids&&ds.ids.length){let n=0;const t=setInterval(()=>{if((state.pages.length&&!state.isSample)||++n>100){clearInterval(t);run();}},300);}else setTimeout(run,800);})();
+  // ログイン済みならそのまま開く。未ログインならボタンを1回押してもらってから開く（自動で開くとログイン画面がポップアップブロックされるため）
+  const tokOk=()=>{try{loadTok();}catch(e){}return !!(drive.token&&Date.now()<(drive.exp||0)-60000);};
+  const go2=async()=>{if(tokOk()){run();return;}const names={sched:'🗓 日程調整',meeting:'📅 担当者会議の案内',sendlog:'📋 送信の記録',send:'外部へ送信',schednew:'🗓 日程調整'};const ok=await dialog({title:(names[v]||'画面')+'を開きます',ok:'Googleにログインして開く',body:'<p>最初にGoogleへのログイン（仕事用アカウント）が必要です。下のボタンを押してください。</p><p class="muted" style="font-size:12px">ログイン画面が出たら、仕事用アカウント（@woodcare7.com）を選んでください。</p>'});if(ok)run();};
+  if(ds&&ds.ids&&ds.ids.length){let n=0;const t=setInterval(()=>{if((state.pages.length&&!state.isSample)||++n>100){clearInterval(t);run();}},300);}else setTimeout(go2,800);})();
 // ---------- PCローカル：オフライン対応・PDFのダブルクリックで開く ----------
 if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{});}
 if('launchQueue' in window){window.launchQueue.setConsumer(async lp=>{if(!lp.files||!lp.files.length)return;const files=[];for(const h of lp.files){try{files.push(await h.getFile());}catch(e){}}if(!files.length)return;drive.fileId=null;await openFiles(files,false);state.localHandle=lp.files.length===1?lp.files[0]:null;showDocName();msg('PCのファイルを開きました。保存すると元のファイルを上書きできます');});}
