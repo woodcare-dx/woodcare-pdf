@@ -2009,18 +2009,20 @@ if(ds&&ds.ids&&ds.ids.length){
 }
 // 起動音：ロゴが浮かび上がるときに小さくキラキラ鳴らす（音声ファイルは使わずその場で合成）
 const SND_KEY='woodcare-pdf-sound';
-function wcChime(){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;const ac=wcChime.ac||(wcChime.ac=new AC());if(ac.state==='suspended')ac.resume();if(ac.state!=='running')return false;
-  const t0=ac.currentTime+0.02,out=ac.createGain();out.gain.value=0.16;out.connect(ac.destination);
+function wcChime(){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;const ac=wcChime.ac||(wcChime.ac=new AC());if(ac.state!=='running')return false;
+  const t0=ac.currentTime+0.03,out=ac.createGain();out.gain.value=0.28;out.connect(ac.destination);
   const notes=[1046.5,1318.5,1568,2093,2637];/* ド・ミ・ソ・ド・ミ（高い音で鈴のように） */
   notes.forEach((f,i)=>{const t=t0+i*0.075;[1,2.01,3.0].forEach((h,j)=>{const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=f*h;const a=[1,0.25,0.08][j];g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(a,t+0.008);g.gain.exponentialRampToValueAtTime(0.0008,t+0.9-i*0.06);o.connect(g);g.connect(out);o.start(t);o.stop(t+1);});});
   // 最後にきらめき（細かい高音を少し散らす）
   for(let k=0;k<6;k++){const t=t0+0.38+k*0.045,o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.value=3000+Math.random()*2200;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.12,t+0.005);g.gain.exponentialRampToValueAtTime(0.0005,t+0.22);o.connect(g);g.connect(out);o.start(t);o.stop(t+0.25);}
   return true;}catch(e){return false;}}
 (function(){const btn=$('#wcSound');const on=()=>{try{return localStorage.getItem(SND_KEY)!=='off';}catch(e){return true;}};const show=()=>{if(btn){btn.textContent=on()?'🔔':'🔕';btn.title=on()?'起動音：オン（押すとオフ）':'起動音：オフ（押すとオン）';}};show();
-  if(btn)btn.onclick=()=>{try{localStorage.setItem(SND_KEY,on()?'off':'on');}catch(e){}show();if(on())wcChime();};
+  if(btn)btn.onclick=async()=>{try{localStorage.setItem(SND_KEY,on()?'off':'on');}catch(e){}show();if(on()){try{const AC=window.AudioContext||window.webkitAudioContext;const ac=wcChime.ac||(wcChime.ac=new AC());await ac.resume();}catch(e){}wcChime();}};
   // ロゴが上がりきる少し前（約0.4秒後）に鳴らす。ブラウザが「まだ操作されていない」として音を止めた場合は、最初のクリックで一度だけ鳴らす
   if(!on()||$('#empty').offsetParent===null)return;
-  setTimeout(()=>{if(wcChime())return;const once=()=>{document.removeEventListener('pointerdown',once,true);if(on()&&$('#empty')&&$('#empty').offsetParent!==null&&performance.now()<20000)setTimeout(wcChime,30);};document.addEventListener('pointerdown',once,true);},420);})();
+  // ブラウザは「まだ一度もクリックされていないページ」の音を止める。止められていたら、最初のクリック（またはキー入力）で音を許可してもらってから鳴らす
+  const tryNow=async()=>{try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;const ac=wcChime.ac||(wcChime.ac=new AC());if(ac.state!=='running'){await Promise.race([ac.resume(),new Promise(r=>setTimeout(r,300))]);}return ac.state==='running'&&wcChime();}catch(e){return false;}};
+  setTimeout(async()=>{if(await tryNow())return;let done=false;const once=async()=>{if(done)return;done=true;['pointerdown','keydown','touchstart'].forEach(ev=>document.removeEventListener(ev,once,true));if(!on())return;try{await wcChime.ac.resume();}catch(e){}wcChime();};['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,once,true));},420);})();
 // ---------- 🎤 声で操作（Chromeの音声認識。話した声はGoogleのサーバーで文字になる） ----------
 (function(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
