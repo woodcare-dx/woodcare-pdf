@@ -1412,23 +1412,24 @@ async function addCoverPage(bytes,mi){
   const md=mi.date?new Date(mi.date+'T00:00:00'):null;const dd=mi.due?new Date(mi.due+'T00:00:00'):null;
   let y=70;
   txt(wareki(today),R,y,10.5,{align:'right'});y+=30;
-  txt(`${mi.to||''}`,L,y,12);y+=19;txt('ご担当者　様',L,y,12);y+=26;
+  {const toS=String(mi.to||'').trim();if(/(殿|様|御中|先生)$/.test(toS)){txt(toS,L,y,12);y+=26;}else{txt(toS,L,y,12);y+=19;txt('ご担当者　様',L,y,12);y+=26;}}
   txt(OFFICE.name,R,y,10.5,{align:'right'});y+=15;txt(`介護支援専門員　${mi.from||''}`,R,y,10.5,{align:'right'});y+=44;
   if(mi.type==='shokai'){
     // ===== 照会状（宛先ごとに作る）=====
     txt('照　会　状',W/2,y,20,{align:'center',bold:true});y+=34;
     const due2=dd?`${wareki(dd)}（${youbi(dd)}）`:'';
     const sb=`拝啓　時下ますますご清栄のこととお慶び申し上げます。平素は格別のご高配を賜り、厚くお礼申し上げます。\n${mi.user||''} 様の居宅サービス計画の作成にあたり、下記の事項について照会いたします。ご多忙のところ恐縮ですが、${due2?due2+'までに':''}ご回答くださいますようお願い申し上げます。`;
-    for(const ln of wrap(sb,11,R-L)){txt(ln,L,y,11);y+=19;}
-    txt('敬具',R,y,11,{align:'right'});y+=30;
-    txt('記',W/2,y,14,{align:'center',bold:true});y+=26;
+    if(mi.msg){const ml=wrap(mi.msg,11,R-L);const fs=ml.length>16?10:11;const lh=fs>=11?18:16;for(const ln of wrap(mi.msg,fs,R-L)){txt(ln,L,y,fs);y+=lh;}y+=14;}
+    else{for(const ln of wrap(sb,11,R-L)){txt(ln,L,y,11);y+=19;}
+    txt('敬具',R,y,11,{align:'right'});y+=30;}
+    txt('記',W/2,y,14,{align:'center',bold:true});y+=26;let no=0;const NUM='１２３４５';const nk=k=>NUM[no++]+'．'+k;
     const row2=(k,v,fs)=>{fs=fs||11;const lines=wrap(v,fs,R-L-150).slice(0,16);txt(k,L+20,y,11,{bold:true});const lh=Math.round(fs*1.55);lines.forEach((ln,i)=>{txt(ln,L+130,y+i*lh,fs);});y+=lh*lines.length+8;};
-    row2('１．利用者',`${mi.user||''} 様`);
-    {const qn=(mi.q||'').split('\n').filter(x=>x.trim()).length;row2('２．照会事項',mi.q||'',qn>6?9.5:qn>4?10.5:11);}
-    if(due2)row2('３．回答期限',due2);
+    row2(nk('利用者'),`${mi.user||''} 様`);
+    if((mi.q||'').trim()){const qn=(mi.q||'').split('\n').filter(x=>x.trim()).length;row2(nk('照会事項'),mi.q||'',qn>6?9.5:qn>4?10.5:11);}
+    if(due2)row2(nk('回答期限'),due2);
     // 回答欄が1枚目に収まらないときは、2枚目の「回答書」にする
     const fy0=H-96-22;const sep=(fy0-(y+17*3+24))<150;mi._sepAns=sep;
-    row2(due2?'４．回答方法':'３．回答方法',sep?`別紙「回答書」にご記入のうえ FAX（${OFFICE.fax}）でご返送いただくか、メールのリンクからご回答ください。`:`下の回答欄にご記入のうえ FAX（${OFFICE.fax}）でご返送いただくか、メールのリンクからご回答ください。`);
+    row2(nk('回答方法'),sep?`別紙「回答書」にご記入のうえ FAX（${OFFICE.fax}）でご返送いただくか、メールのリンクからご回答ください。`:`下の回答欄にご記入のうえ FAX（${OFFICE.fax}）でご返送いただくか、メールのリンクからご回答ください。`);
     txt('以上',R,y,11,{align:'right'});y+=16;
     if(!sep){
     // 回答欄（下の事業所情報の上まで使う）
@@ -1472,7 +1473,7 @@ async function addCoverPage(bytes,mi){
     txt(`ウッドケア居宅介護支援事業所　介護支援専門員　${mi.from||''}　宛`,L,y2,11);y2+=16;txt(`（FAX ${OFFICE.fax}）`,L,y2,10,{color:'#555'});y2+=40;
     txt('回　答　書',W/2,y2,20,{align:'center',bold:true});y2+=30;
     txt(`利用者：${mi.user||''} 様　　　照会日：${wareki(today)}`,W/2,y2,11,{align:'center'});y2+=26;
-    g.font=`400 9.5px ${FF}`;const ql=wrap('照会事項：\n'+(mi.q||''),9.5,R-L-16).slice(0,18);g.fillStyle='rgba(47,125,79,.07)';g.fillRect(L,y2-12,R-L,ql.length*14+12);ql.forEach((ln,i)=>txt(ln,L+8,y2+i*14,9.5,{color:'#333'}));y2+=ql.length*14+14;
+    g.font=`400 9.5px ${FF}`;const ql=wrap((mi.q||'').trim()?'照会事項：\n'+mi.q:'照会内容：1枚目のご依頼文のとおりです。',9.5,R-L-16).slice(0,18);g.fillStyle='rgba(47,125,79,.07)';g.fillRect(L,y2-12,R-L,ql.length*14+12);ql.forEach((ln,i)=>txt(ln,L+8,y2+i*14,9.5,{color:'#333'}));y2+=ql.length*14+14;
     const fy2=H-80;const top2=y2,bh2=fy2-top2-40;rect(L,top2,R-L,bh2,0.9,'#444');g.fillStyle='rgba(47,125,79,.08)';g.fillRect(L,top2,R-L,22);line(L,top2+22,R,top2+22,0.8,'#444');txt('回　答　欄',L+10,top2+16,11,{bold:true});
     for(let ly=top2+48;ly<top2+bh2-8;ly+=26)line(L+12,ly,R-12,ly,0.5,'#999');
     const iy=top2+bh2+24;txt('回答日：　　　年　　月　　日',L,iy,10.5);txt('事業所名：',L+180,iy,10.5);line(L+232,iy+3,L+370,iy+3,0.5,'#666');txt('ご担当者：',L+380,iy,10.5);line(L+432,iy+3,R,iy+3,0.5,'#666');
@@ -1552,6 +1553,7 @@ async function sendDialog(pre){
     <div id="skShokai" hidden style="margin:4px 0 8px;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:8px 10px">
       <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><label style="font-weight:600"><input type="checkbox" id="skShCover"> 📝 照会状を作って1枚目に付ける</label><span class="muted" style="font-size:11px">（宛先ごとに相手の名前が入った照会状になります。書類を開いていなくても照会状だけで送れます）</span></div>
       <div id="skShBox" style="display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:start;margin-top:6px">
+        <span style="padding-top:4px">あいさつ文<br><span class="muted" style="font-size:11px">（鏡文）</span></span><span><textarea id="skShMsg" rows="4" style="width:100%" placeholder="空欄なら決まったあいさつ文（拝啓…）が入ります。自分で書いた鏡文があれば、ここに貼り付けると照会状の本文になります"></textarea></span>
         <span style="padding-top:4px">照会事項</span><span><div class="row" style="gap:6px;align-items:center;margin-bottom:4px"><input type="text" id="skShS" placeholder="🔍 定型文をサービスの種類で探す（例：デイ、ヘルパー、福祉用具、看護、主治医）" style="flex:1" autocomplete="off"><button type="button" id="skShBase" title="基本の4項目を入れ直す">基本の4項目</button></div><div id="skShList" style="max-height:170px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;font-size:13px"></div><textarea id="skShQ" rows="6" style="width:100%" placeholder="照会したいことを書きます（上のリストから選ぶと入ります）"></textarea></span>
         <span>回答期限</span><span><input type="date" id="skShDue"> <span class="muted">（未返信のお知らせもこの日で行います）</span></span>
         <span>差出人</span><span><input type="text" id="skShFrom" value="${esc(localStorage.getItem(USER_KEY)||'')}" placeholder="担当介護支援専門員の名前" style="width:200px"></span>
@@ -1660,8 +1662,8 @@ async function sendDialog(pre){
     try{localStorage.setItem('woodcare-pdf-meetplace',logOpt.mi.place);localStorage.setItem('woodcare-pdf-meetagenda',logOpt.mi.agenda);}catch(e){}
     if(logOpt.mi.due)logOpt.dueDate=new Date(logOpt.mi.due+'T00:00:00');else if(logOpt.meet){const md=new Date(logOpt.meet+'T00:00:00');logOpt.dueDate=new Date(md.getTime()-86400e3);}}
   if(logOpt.kind==='照会'&&$('#skShCover').checked&&logOpt.user&&/^照会状$/.test(subject)){subject=`照会状（${logOpt.user} 様）`;}
-  if(logOpt.kind==='照会'&&$('#skShCover').checked){const q=$('#skShQ').value.trim();if(!q){await dialog({title:'照会事項が空です',body:'<p>照会状の「照会事項」を書いてから、もう一度「外部へ送信」を押してください。</p>',cancel:null});return;}
-    logOpt.mi={type:'shokai',user:logOpt.user,q,due:$('#skShDue').value,from:$('#skShFrom').value.trim(),cover:true};if(logOpt.mi.due)logOpt.dueDate=new Date(logOpt.mi.due+'T00:00:00');
+  if(logOpt.kind==='照会'&&$('#skShCover').checked){const q=$('#skShQ').value.trim(),shMsg=($('#skShMsg')?$('#skShMsg').value:'').trim();if(!q&&!shMsg){await dialog({title:'照会事項が空です',body:'<p>照会状の「照会事項」を書いてから、もう一度「外部へ送信」を押してください。</p>',cancel:null});return;}
+    logOpt.mi={type:'shokai',user:logOpt.user,q,msg:shMsg,due:$('#skShDue').value,from:$('#skShFrom').value.trim(),cover:true};if(logOpt.mi.due)logOpt.dueDate=new Date(logOpt.mi.due+'T00:00:00');
     try{if(logOpt.mi.from)localStorage.setItem(USER_KEY,logOpt.mi.from);}catch(e){}}
   try{localStorage.setItem(SEND_KEY,JSON.stringify({sub:subject,body:bodyTxt}));}catch(e){}
   busy(true,'PDFを作成中…');
