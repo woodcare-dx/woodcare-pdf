@@ -1550,7 +1550,7 @@ async function sendDialog(pre){
       if(k==='担当者会議'){const u=$('#skUser').value.trim();if(!/担当者会議/.test($('#skSub').value))$('#skSub').value=`サービス担当者会議のご案内${u?'（'+u+' 様）':''}`;
         if(!$('#skBody').value.trim())$('#skBody').value=`お世話になっております。\n下記のとおりサービス担当者会議を開催いたします。ご出席の可否を、この返信にてお知らせください。\n\n日時：${$('#skMeetDate').value?$('#skMeetDate').value.replace(/-/g,'/')+'　　時　分〜':'　月　日（　）　時　分〜'}\n場所：\n議題：\n\nご都合がつかない場合は、ご意見をご記入のうえ返送をお願いいたします。`;}};
     $('#skKind').onchange=kindUI;$('#skMeetDate').onchange=()=>{const u=$('#skUser').value.trim();if($('#skMeetDate').value&&!$('#skMeetDue').value){const d=new Date($('#skMeetDate').value+'T00:00:00');d.setDate(d.getDate()-1);$('#skMeetDue').value=ymd(d);syncDays();}if($('#skKind').value==='担当者会議'){$('#skBody').value=$('#skBody').value.replace(/日時：[^\n]*/,`日時：${$('#skMeetDate').value.replace(/-/g,'/')}　　時　分〜`);}};
-    if(pre){if(pre.subject)$('#skSub').value=pre.subject;if(pre.user){$('#skUser').value=pre.user;$('#skUserName').textContent=pre.user;}if(pre.kind){$('#skKind').value=pre.kind;kindUI();}
+    if(pre){if(pre.subject)$('#skSub').value=pre.subject;if(pre.user){$('#skUser').value=pre.user;$('#skUserName').textContent=pre.user;}if(pre.kind){$('#skKind').value=pre.kind;kindUI();if(pre.kind==='担当者会議'&&pre.user)$('#skSub').value=`サービス担当者会議のご案内（${pre.user} 様）`;}
       if(pre.mi){const m=pre.mi;if(m.date)$('#skMeetDate').value=m.date;if(m.start)$('#skMeetStart').value=m.start;if(m.end)$('#skMeetEnd').value=m.end;if(m.place)$('#skMeetPlace').value=m.place;if(m.agenda)$('#skMeetAgenda').value=m.agenda;if(m.date)$('#skMeetDate').dispatchEvent(new Event('change'));}
       renderSel();render();}
     setTimeout(()=>$('#skQ').focus(),50);
