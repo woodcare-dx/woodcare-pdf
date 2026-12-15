@@ -1668,12 +1668,12 @@ async function sendDialog(pre){
   try{const bytes=!noDoc?await buildPdf(state.pages.map((_,i)=>i)):null;busy(false);
     if(noDoc&&!(logOpt.mi&&logOpt.mi.cover)){await dialog({title:'送るものがありません',body:'<p>書類を開いていないので、「鏡文（案内状）を1枚目に付ける」または「照会状を作って1枚目に付ける」にチェックを入れてください。</p>',cancel:null});return;}
     const list=targets.map(c=>`<li>${c.kind==='fax'?'📠 FAX':'✉ メール'}　${esc(c.label)}　<span class="muted">${esc(c.to)}${c.kind==='fax'?'（'+esc(c.addr)+'）':''}</span></li>`).join('');
-    const pvBytes=(logOpt.mi&&logOpt.mi.cover)?await addCoverPage(bytes,{...logOpt.mi,to:targets[0].label}):bytes;const pvLen=pvBytes?pvBytes.length:0;
+    const pvBytes=(logOpt.mi&&logOpt.mi.cover)?await addCoverPage(bytes,{...logOpt.mi,to:targets[0].label==='直接入力'?'':targets[0].label}):bytes;const pvLen=pvBytes?pvBytes.length:0;
     const ok2=await dialog({title:`この内容で送信します（${targets.length}件）`,wide:true,ok:targets.length>1?`${targets.length}件を送信する`:'送信する',cancel:'戻る',body:`${await previewHtml(pvBytes)}${logOpt.mi&&logOpt.mi.cover?'<p class="muted" style="font-size:11px">1枚目の鏡文は宛先ごとに事業所名を変えて付けます（プレビューは1件目）。</p>':''}<div style="font-size:12px"><div class="muted">送り先（1件ずつ別のメール／FAXとして送ります。この「送信」を押すとGmailの画面を開かずにそのまま送られます）</div><ul style="margin:4px 0 8px 18px;padding:0">${list}</ul><div style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px"><span class="muted">件名</span><span>${esc(subject)}</span><span class="muted">添付</span><span>${esc(fn)}　${(pvLen/1024).toFixed(0)} KB・${(noDoc?0:state.pages.length)+(logOpt.mi&&logOpt.mi.cover?1:0)}ページ</span></div></div>`});
     if(!ok2){msg('送信を取りやめました');return;}
     const results=[];
     for(let i=0;i<targets.length;i++){const c=targets[i];busy(true,`送信中…（${i+1}/${targets.length}）`);
-      try{const tid=logOpt.sid+'-'+(i+1);const sendBytes=(logOpt.mi&&logOpt.mi.cover)?await addCoverPage(bytes,{...logOpt.mi,to:c.label}):bytes;const body1=(logOpt.wait&&c.kind==='mail'&&logOpt.kind!=='連絡')?bodyTxt+await answerLinks(tid,logOpt.kind):bodyTxt;const d=await sendMail(buildMime({to:c.addr,subject,body:body1,fname:fn,bytes:sendBytes,trackId:tid,track:logOpt.wait&&c.kind==='mail'}));c.tid=tid;if(!d||!d.id)throw new Error('送信の応答がありません');results.push({...c,id:d.id});}
+      try{const tid=logOpt.sid+'-'+(i+1);const sendBytes=(logOpt.mi&&logOpt.mi.cover)?await addCoverPage(bytes,{...logOpt.mi,to:c.label==='直接入力'?'':c.label}):bytes;const body1=(logOpt.wait&&c.kind==='mail'&&logOpt.kind!=='連絡')?bodyTxt+await answerLinks(tid,logOpt.kind):bodyTxt;const d=await sendMail(buildMime({to:c.addr,subject,body:body1,fname:fn,bytes:sendBytes,trackId:tid,track:logOpt.wait&&c.kind==='mail'}));c.tid=tid;if(!d||!d.id)throw new Error('送信の応答がありません');results.push({...c,id:d.id});}
       catch(e){console.error(e);results.push({...c,err:(e&&e.message)||String(e)});}}
     busy(false);
     // 送信ログ（共有シート）に追記。失敗しても送信自体は済んでいるので知らせるだけ
