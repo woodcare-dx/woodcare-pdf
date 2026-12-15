@@ -220,6 +220,7 @@ span#docname:empty{display:none}
     <button id="btnSend" title="メールまたはFAX（eFax）で外部へ送る">✉ 外部へ送信</button>
     <button id="btnSendLog" title="送ったものと返事の状況">📋 送信の記録</button>
     <button id="btnMeeting" title="担当者会議の案内を関係事業所すべてに一斉送信し、出欠の返事を追いかける">📅 担当者会議</button>
+    <button id="btnSched" title="担当者会議の候補日を家族（LINE）と事業所（メール）に送り、○△×を集めて日時を決める">🗓 日程調整</button>
   </div>
 
   <div id="toolbar">
@@ -1589,6 +1590,140 @@ async function sendDialog(pre){
   }catch(e){console.error(e);busy(false);await dialog({title:'送信できませんでした',body:`<p>${esc((e&&e.message)||e)}</p><p class="muted">初回は「Gmailでメールを送信」の許可画面が出ます。許可しなかった場合はもう一度お試しください。</p>`,cancel:null});}
   busy(false);
 }
+// ---------- 担当者会議の日程調整（候補日3つ → 家族はLINEでリンク・事業所はメール → ○△× → 確定 → カレンダー → 案内） ----------
+// 表：送信ログと同じスプレッドシートの「日程調整」シート（回答ページ＝照会追跡のウェブアプリが読み書き）
+const SCHED_SHEET='日程調整';
+const SCHED_HEAD=['調整ID','作成日時','作成者','利用者','候補1','候補2','候補3','場所メモ','状態','確定日時','回答','宛先'];
+const schedToken=id=>answerToken('s'+id);
+const schedUrl=(id,t,r,fam)=>fam?`${ANSWER_URL}?s=${encodeURIComponent(id)}&t=${t}&f=1`:`${ANSWER_URL}?s=${encodeURIComponent(id)}&t=${t}&r=${encodeURIComponent(r)}`;
+const candLabel=(d,s,e)=>{if(!d)return '';const dt=new Date(d+'T00:00:00');return `${d.replace(/-/g,'/')}（${youbi(dt)}）${s||''}〜${e||''}`;};
+const parseCand=c=>{const m=String(c||'').match(/(\d{4})\/(\d{1,2})\/(\d{1,2}).*?(\d{1,2}:\d{2})〜(\d{1,2}:\d{2})?/);if(!m)return null;return {date:`${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`,start:m[4].padStart(5,'0'),end:(m[5]||'').padStart(5,'0')};};
+async function loadSched(){
+  await ensureScopes([SHEETS_SCOPE]);
+  const r=await driveFetch(`https://sheets.googleapis.com/v4/spreadsheets/${LOG_SHEET_ID}/values/${encodeURIComponent(SCHED_SHEET+'!A2:L')}`);
+  if(!r.ok)return [];const j=await r.json();
+  return (j.values||[]).map((v,i)=>{let ans={},to=[];try{ans=JSON.parse(v[10]||'{}')||{};}catch(e){}try{to=JSON.parse(v[11]||'[]')||[];}catch(e){}
+    return {row:i+2,id:v[0]||'',at:v[1]||'',sender:v[2]||'',user:v[3]||'',c:[v[4]||'',v[5]||'',v[6]||''].filter(Boolean),place:v[7]||'',status:v[8]||'調整中',fixed:v[9]||'',ans,to};}).filter(x=>x.id);
+}
+async function appendSched(vals){
+  await ensureScopes([SHEETS_SCOPE]);
+  const base=`https://sheets.googleapis.com/v4/spreadsheets/${LOG_SHEET_ID}`;
+  // シートが無ければ作り、見出しを入れる（回答ページ側でも作られるが、先にアプリから作る場合のため）
+  let rows=[vals];
+  try{const r=await driveFetch(`${base}/values/${encodeURIComponent(SCHED_SHEET+'!A1:L1')}`);if(!r.ok){await driveFetch(`${base}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:[{addSheet:{properties:{title:SCHED_SHEET}}}]})});rows=[SCHED_HEAD,vals];}else{const j=await r.json();if(!(j.values&&j.values[0]&&j.values[0][0]))rows=[SCHED_HEAD,vals];}}catch(e){}
+  const r=await driveFetch(`${base}/values/${encodeURIComponent(SCHED_SHEET+'!A1')}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({values:rows})});
+  if(!r.ok)throw new Error('日程調整の表に書き込めませんでした');
+}
+async function setSchedCells(row,cells){ // cells: {I:'確定',J:'...',L:'...'}
+  await ensureScopes([SHEETS_SCOPE]);
+  const base=`https://sheets.googleapis.com/v4/spreadsheets/${LOG_SHEET_ID}`;
+  const data=Object.entries(cells).map(([col,val])=>({range:`${SCHED_SHEET}!${col}${row}`,values:[[val]]}));
+  const r=await driveFetch(`${base}/values:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({valueInputOption:'USER_ENTERED',data})});
+  if(!r.ok)throw new Error('日程調整の表を書き換えられませんでした');
+}
+function buildTextMime({to,subject,body}){
+  return [`To: ${to}`,`Subject: ${mimeWord(subject)}`,'MIME-Version: 1.0','Content-Type: text/plain; charset="UTF-8"','Content-Transfer-Encoding: base64','',b64utf8(body).replace(/.{76}/g,'$&\r\n')].join('\r\n');
+}
+const schedMe=()=>({mail:(localStorage.getItem(EMAIL_KEY)||'').trim(),name:(localStorage.getItem(USER_KEY)||'').trim()});
+function schedFamilyText(x,t){const me=schedMe();return `${x.user} 様のサービス担当者会議について、ご都合を伺いたく候補日をお送りします。\n下のリンクを開いて、候補日ごとに ○・△・× を押してください（30秒ほどで済みます）。\n\n${schedUrl(x.id,t,'家族',true)}\n\n${x.c.map((c,i)=>`候補${i+1}：${c}`).join('\n')}${x.place?'\n場所：'+x.place:''}\n\nウッドケア居宅介護支援事業所　${me.name||''}`;}
+function schedMailBody(x,t,label){const me=schedMe();return `${label} 様\n\nお世話になっております。ウッドケア居宅介護支援事業所の${me.name||''}です。\n${x.user} 様のサービス担当者会議について、下記の候補日でご都合を伺います。\n\n${x.c.map((c,i)=>`候補${i+1}：${c}`).join('\n')}${x.place?'\n場所：'+x.place:''}\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n▶ ご都合のご回答はこちら（○△×を押すだけ・返信メール不要）\n${schedUrl(x.id,t,label,false)}\n━━━━━━━━━━━━━━━━━━━━━━━━\n開いた画面で候補日ごとに ○・△・× を選べます。他の事業所のご都合も同じ画面で見られます。\n（開けない場合は、このメールに候補ごとの○△×をご記入のうえ返信してください）\n\n日程が決まりましたら、あらためて正式なご案内をお送りします。\n\n${OFFICE.name}（${OFFICE.corp}）\n${OFFICE.addr}\nTEL ${OFFICE.tel}　FAX ${OFFICE.fax}\nメール ${me.mail}`;}
+// 事業所へメールで送る（宛先リストの mail があるもの・未送信のもの）
+async function schedSendMails(x){
+  const t=await schedToken(x.id);const targets=x.to.filter(c=>c.to&&/@/.test(c.to)&&!c.sent);if(!targets.length){msg('メールで送る相手がありません');return x;}
+  const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const ok=await dialog({title:`日程のご都合伺いをメールで送ります（${targets.length}件）`,ok:`${targets.length}件を送信する`,cancel:'戻る',wide:true,body:`<ul style="margin:4px 0 8px 18px;padding:0;font-size:13px">${targets.map(c=>`<li>✉ ${esc(c.label)} <span class="muted">${esc(c.to)}</span></li>`).join('')}</ul><div class="muted" style="font-size:12px">本文（1件目）</div><pre style="white-space:pre-wrap;font-size:12px;max-height:40vh;overflow:auto;background:rgba(128,128,128,.08);padding:8px;border-radius:8px">${esc(schedMailBody(x,t,targets[0].label))}</pre>`});
+  if(!ok)return x;
+  const subject=`サービス担当者会議 日程のご都合伺い（${x.user} 様）`;let n=0;
+  for(const c of targets){busy(true,`送信中…（${n+1}/${targets.length}）`);try{const d=await sendMail(buildTextMime({to:c.to,subject,body:schedMailBody(x,t,c.label)}));if(d&&d.id){c.sent=fmtDT(new Date());n++;}}catch(e){console.error(e);}}
+  busy(false);try{await setSchedCells(x.row,{L:JSON.stringify(x.to)});}catch(e){console.warn(e);}
+  msg(`${n}件に送りました${n<targets.length?'（失敗 '+(targets.length-n)+'件）':''}`);return x;
+}
+async function copyText(s){try{await navigator.clipboard.writeText(s);return true;}catch(e){const ta=document.createElement('textarea');ta.value=s;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(e2){}ta.remove();return true;}}
+// 作成画面
+async function schedNewDialog(pre){
+  document.activeElement&&document.activeElement.blur();
+  if(!driveReady()){await dialog({title:'開けません',body:'<p>Googleログインの部品が読み込めていません。</p>',cancel:null});return;}
+  const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const d0=new Date();d0.setDate(d0.getDate()+7);const d1=new Date(d0);d1.setDate(d1.getDate()+1);const d2=new Date(d0);d2.setDate(d2.getDate()+4);
+  const candRow=(i,d)=>`<span>候補${i}</span><span><input type="date" class="scD" value="${ymd(d)}"> <input type="time" class="scS" value="14:00"> 〜 <input type="time" class="scE" value="14:45"></span>`;
+  const body=`<p class="muted" style="font-size:12px;margin:0 0 8px">家族から聞いた候補日を3つ入れます。家族へはLINE用の文章をコピーして貼り付け、事業所へはメールで送ります。相手は○△×を押すだけ、結果は「🗓 日程調整」の一覧に集まります。</p>
+    <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;font-size:13px">
+      <span>利用者</span><span><input type="text" id="scUser" list="scUsers" placeholder="利用者名（表の表記で）" style="width:260px" value="${esc(pre&&pre.user||'')}"><datalist id="scUsers"></datalist> <span class="muted" id="scRelMsg" style="font-size:11px">関係先を読み込み中…</span></span>
+      ${candRow(1,d0)}${candRow(2,d1)}${candRow(3,d2)}
+      <span>場所</span><input type="text" id="scPlace" value="${esc(localStorage.getItem('woodcare-pdf-meetplace')||'ご利用者宅')}">
+      <span>差出人</span><input type="text" id="scFrom" value="${esc(localStorage.getItem(USER_KEY)||'')}" placeholder="担当介護支援専門員の名前" style="width:200px">
+    </div>
+    <div class="f" style="margin-top:10px">送る相手 <span class="muted" style="font-size:11px">（チェックした相手にリンクが渡ります）</span>
+      <div id="scTo" style="border:1px solid var(--line);border-radius:8px;padding:6px 10px;max-height:200px;overflow:auto;font-size:13px"><label><input type="checkbox" id="scFam" checked> 👨‍👩‍👧 ご家族（LINE用の文章をコピーして貼り付け）</label><div id="scOrgs" class="muted">利用者を選ぶと関係事業所が出ます</div></div></div>`;
+  let relData=null;const renderOrgs=()=>{const box=$('#scOrgs');const u=relData&&relData.by[normName($('#scUser').value)];if(!u){box.innerHTML='<span class="muted">利用者を選ぶと関係事業所が出ます（見つからないときは名前を表の表記で）</span>';return;}
+    const seen=new Set();const items=u.rows.filter(r=>{if(seen.has(r.org))return false;seen.add(r.org);return true;});
+    box.innerHTML=items.map((r,i)=>{const m=(r.mail||'').split(/[、,]/)[0].trim();return `<label style="display:block"><input type="checkbox" class="scOrg" data-i="${i}" ${m?'checked':'disabled'}> ${esc(r.org)} <span class="muted">${esc(r.kind||'')}　${m?'✉ '+esc(m):(r.fax?'📠 FAXのみ（電話で確認してください）':'連絡先なし')}</span></label>`;}).join('')||'<span class="muted">関係事業所がありません</span>';box.dataset.items=JSON.stringify(items);
+    const pl=$('#scPlace');const a=userAddr($('#scUser').value);if(a&&/^(ご利用者宅|ご本人宅|本人宅|利用者宅|自宅|ご自宅)$/.test(pl.value.trim()))pl.value='ご利用者宅（'+a+'）';};
+  const ok=await dialog({title:'🗓 担当者会議の日程調整をつくる',wide:true,ok:'作成する',body,onOpen:()=>{
+    $$('.scS').forEach(s=>s.onchange=()=>{const e=s.parentElement.querySelector('.scE');const [h,m]=s.value.split(':').map(Number);if(!isNaN(h)){const t=h*60+m+45;e.value=`${String(Math.floor(t/60)%24).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`;}});
+    $('#scUser').oninput=renderOrgs;
+    loadRelations(false).then(d=>{relData=d;lastRel=d;$('#scUsers').innerHTML=Object.values(d.by).map(u=>`<option value="${esc(u.name)}">`).join('');$('#scRelMsg').textContent='';if(!$('#scUser').value){const g=guessUser(d.by);if(g)$('#scUser').value=d.by[g].name;}renderOrgs();}).catch(e=>{$('#scRelMsg').textContent='関係先の表を読めませんでした（宛先は一覧から後で送れます）';});}});
+  if(!ok)return;
+  const user=$('#scUser').value.trim();if(!user){msg('利用者名を入れてください');return;}
+  const cands=$$('.scD').map((d,i)=>candLabel(d.value,$$('.scS')[i].value,$$('.scE')[i].value)).filter(Boolean);if(cands.length<2){msg('候補日を2つ以上入れてください');return;}
+  const items=JSON.parse(($('#scOrgs').dataset.items)||'[]');const to=[];
+  $$('.scOrg:checked').forEach(cb=>{const r=items[+cb.dataset.i];if(r)to.push({label:r.org,to:(r.mail||'').split(/[、,]/)[0].trim()});});
+  if($('#scFam').checked)to.push({label:'家族',to:''});
+  const from=$('#scFrom').value.trim();if(from)try{localStorage.setItem(USER_KEY,from);}catch(e){}
+  const id=Date.now().toString(36);const x={row:0,id,at:fmtDT(new Date()),sender:schedMe().mail,user,c:cands,place:$('#scPlace').value.trim(),status:'調整中',fixed:'',ans:{},to};
+  busy(true,'日程調整を作成中…');try{await appendSched([x.id,x.at,x.sender,x.user,cands[0]||'',cands[1]||'',cands[2]||'',x.place,'調整中','','{}',JSON.stringify(to)]);}catch(e){busy(false);await dialog({title:'作成できませんでした',body:`<p>${esc(e.message||e)}</p>`,cancel:null});return;}busy(false);
+  // 行番号を知るために読み直す
+  try{const all=await loadSched();const f=all.find(y=>y.id===id);if(f)x.row=f.row;}catch(e){}
+  await schedShareDialog(x);
+}
+// 作成直後：家族用の文章コピー／事業所にメール
+async function schedShareDialog(x){
+  const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');const t=await schedToken(x.id);
+  const fam=x.to.some(c=>c.label==='家族');const mails=x.to.filter(c=>c.to&&/@/.test(c.to));
+  const body=`<p style="margin:0 0 6px"><b>${esc(x.user)} 様</b>　${x.c.map((c,i)=>`候補${i+1}：${esc(c)}`).join('　')}</p>
+    ${fam?`<div class="f" style="margin-top:8px">👨‍👩‍👧 ご家族へ（LINEに貼り付ける文章）<textarea id="scFamTxt" rows="7" style="width:100%;font-size:12px">${esc(schedFamilyText(x,t))}</textarea><div class="row" style="gap:8px;margin-top:4px"><button type="button" id="scCopy">📋 この文章をコピー</button><button type="button" id="scCopyUrl">🔗 リンクだけコピー</button><span class="muted" style="font-size:11px">コピーしたらLINEを開いて貼り付けて送ってください</span></div></div>`:''}
+    <div class="f" style="margin-top:10px">🏢 事業所へ　${mails.length?`<button type="button" id="scMail">✉ メールで送る（${mails.filter(c=>!c.sent).length}件）</button> <span class="muted" style="font-size:11px">${mails.map(c=>esc(c.label)+(c.sent?'（送信済）':'')).join('、')}</span>`:'<span class="muted">メールで送る事業所はありません（FAXのみの事業所は電話でご確認ください）</span>'}</div>
+    <p class="muted" style="font-size:11px;margin-top:10px">返事が来るとチャット（またはメール）で知らせます。集まった○△×は「🗓 日程調整」の一覧で見られ、そこで日時を確定 → カレンダー登録 → 案内の送信へ進めます。</p>`;
+  await dialog({title:'日程調整をつくりました',wide:true,ok:'閉じる',cancel:null,body,onOpen:()=>{
+    const cp=$('#scCopy');if(cp)cp.onclick=async()=>{await copyText($('#scFamTxt').value);msg('コピーしました。LINEに貼り付けて送ってください');cp.textContent='✅ コピーしました';};
+    const cu=$('#scCopyUrl');if(cu)cu.onclick=async()=>{await copyText(schedUrl(x.id,t,'家族',true));msg('リンクをコピーしました');cu.textContent='✅ コピーしました';};
+    const sm=$('#scMail');if(sm)sm.onclick=async()=>{sm.disabled=true;await schedSendMails(x);sm.textContent=`✉ 送信済（${x.to.filter(c=>c.sent).length}件）`;};}});
+}
+// 一覧（○△×の表・確定・カレンダー・案内へ）
+async function schedListDialog(){
+  document.activeElement&&document.activeElement.blur();
+  if(!driveReady()){await dialog({title:'開けません',body:'<p>Googleログインの部品が読み込めていません。</p>',cancel:null});return;}
+  busy(true,'日程調整を読み込み中…');let rows=[];try{rows=await loadSched();}catch(e){busy(false);await dialog({title:'日程調整を読めません',body:`<p>${String(e.message||e)}</p>`,cancel:null});return;}busy(false);
+  const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');const me=schedMe().mail;
+  let f={mine:true,open:true};let next=null;
+  const grid=x=>{const names=[...new Set([...x.to.map(c=>c.label),...Object.keys(x.ans)])];const cnt=x.c.map((_,i)=>names.filter(k=>x.ans[k]&&x.ans[k].m[i]==='○').length);
+    return `<table class="lt" style="width:auto;min-width:60%"><tr><th>候補日</th>${names.map(k=>`<th title="${esc(k)}${x.ans[k]&&x.ans[k].who?'：'+esc(x.ans[k].who):''}">${esc(k.replace(/（.*?）/g,'').slice(0,7))}${x.ans[k]&&x.ans[k].who?`<br><span class="muted" style="font-weight:400">${esc(x.ans[k].who)}</span>`:''}</th>`).join('')}<th>○</th><th></th></tr>
+      ${x.c.map((c,i)=>`<tr><td style="white-space:nowrap"><b>${esc(c)}</b></td>${names.map(k=>`<td style="text-align:center;font-size:16px">${x.ans[k]?esc(x.ans[k].m[i]||''):'<span class="muted">未</span>'}</td>`).join('')}<td style="text-align:center"><b>${cnt[i]}</b>${cnt[i]===names.length&&names.length?' ✅':''}</td><td>${x.status==='調整中'?`<button type="button" data-a="fix" data-i="${i}">この日に確定</button>`:''}</td></tr>`).join('')}</table>
+      ${names.some(k=>x.ans[k]&&x.ans[k].note)?`<div class="muted" style="font-size:12px;margin-top:4px">${names.filter(k=>x.ans[k]&&x.ans[k].note).map(k=>`💬 ${esc(k)}：${esc(x.ans[k].note)}`).join('<br>')}</div>`:''}`;};
+  const render=()=>{const recent=x=>{const m=String(x.at).match(/(\d{4})\/(\d{2})\/(\d{2})/);return m&&(Date.now()-new Date(+m[1],+m[2]-1,+m[3]))<30*86400e3;};let list=rows.filter(x=>(!f.mine||!me||x.sender===me)&&(!f.open||x.status==='調整中'||(x.status==='確定'&&recent(x))));list.sort((a,b)=>(b.at>a.at?1:-1));const box=$('#scList');
+    if(!list.length){box.innerHTML='<div class="muted" style="padding:12px">該当する日程調整はありません。「＋ 新しくつくる」から始めてください。</div>';return;}
+    box.innerHTML=list.map(x=>{const n=x.to.filter(c=>x.ans[c.label]).length;return `<div data-id="${esc(x.id)}" style="border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:10px">
+      <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:15px">${esc(x.user)} 様</b><span class="muted" style="font-size:12px">${esc(x.at.slice(0,10))} 作成${!f.mine&&x.sender?'・'+esc(x.sender.split('@')[0]):''}${x.place?'・'+esc(x.place):''}</span>
+        ${x.status==='確定'?`<span class="lg ok">確定：${esc(x.fixed)}</span>`:x.status==='取消'?'<span class="lg na">取消</span>':`<span class="lg ${n>=x.to.length?'ok':'wait'}">返事 ${n}／${x.to.length}</span>`}
+        <span style="margin-left:auto;display:flex;gap:4px;flex-wrap:wrap">${x.status==='調整中'?`<button type="button" data-a="fam">👨‍👩‍👧 家族用の文章</button><button type="button" data-a="mail">✉ 事業所にメール${x.to.some(c=>c.to&&!c.sent)?'（未送 '+x.to.filter(c=>c.to&&/@/.test(c.to)&&!c.sent).length+'）':''}</button><button type="button" data-a="cancel">取消</button>`:x.status==='確定'?`<button type="button" data-a="cal">📅 カレンダーに入れる</button><button type="button" data-a="invite">📨 案内を送る</button>`:''}</span></div>
+      <div style="margin-top:6px;overflow:auto">${grid(x)}</div></div>`;}).join('');
+    box.querySelectorAll('button[data-a]').forEach(b=>b.onclick=async()=>{const x=rows.find(r=>r.id===b.closest('[data-id]').dataset.id);if(!x)return;const a=b.dataset.a;
+      if(a==='fam'){next={kind:'share',x};$('#mCancel').click();return;}
+      if(a==='mail'){b.disabled=true;await schedSendMails(x);render();return;}
+      if(a==='cancel'){if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='本当に取り消す？（もう一度押す）';return;}try{await setSchedCells(x.row,{I:'取消'});x.status='取消';}catch(e){msg(e.message||e);}render();return;}
+      if(a==='fix'){const c=x.c[+b.dataset.i];if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='この日で確定する（もう一度押す）';b.style.fontWeight='bold';return;}try{await setSchedCells(x.row,{I:'確定',J:c});x.status='確定';x.fixed=c;msg('確定しました。続けてカレンダー登録と案内の送信ができます');}catch(e){msg(e.message||e);}render();return;}
+      if(a==='cal'){const p=parseCand(x.fixed);if(!p){msg('日時が読めません');return;}const ds=p.date.replace(/-/g,'');const u=`https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent('担当者会議 '+x.user+'様')}&dates=${ds}T${p.start.replace(':','')}00/${ds}T${(p.end||p.start).replace(':','')}00&ctz=Asia/Tokyo&location=${encodeURIComponent(x.place||'')}&details=${encodeURIComponent('利用者：'+x.user+'\n（ウッドケアPDFの日程調整で確定）')}`;window.open(u,'_blank');msg('Googleカレンダーの予定作成画面を開きました。「保存」を押してください');return;}
+      if(a==='invite'){const p=parseCand(x.fixed)||{};next={kind:'invite',x,mi:{date:p.date||'',start:p.start||'',end:p.end||'',place:x.place||'',user:x.user}};$('#mCancel').click();return;}});};
+  const body=`<style>.lg{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;white-space:nowrap}.lg.ok{background:#2f7d4f;color:#fff}.lg.wait{background:#e8dcc8;color:#4a3f35}.lg.na{background:#999;color:#fff}
+    .lt{border-collapse:collapse;font-size:12px}.lt th,.lt td{padding:4px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}.lt th{font-weight:600;color:var(--muted);white-space:nowrap}.lt button{padding:1px 7px;font-size:11px}</style>
+    <div class="row" style="gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><button type="button" id="scNew" style="font-weight:bold">＋ 新しくつくる</button><label><input type="checkbox" id="scMine" checked> 自分の分だけ</label><label><input type="checkbox" id="scOpen" checked> 調整中・最近確定した分だけ</label><a href="https://docs.google.com/spreadsheets/d/${LOG_SHEET_ID}/edit" target="_blank" class="muted" style="font-size:11px">スプレッドシートで開く</a></div>
+    <div id="scList" style="max-height:62vh;overflow:auto"></div>
+    <p class="muted" style="font-size:11px;margin-top:8px">流れ：候補日3つを入れる → 家族にはLINEで文章を貼り付け、事業所にはメール → 相手は○△×を押すだけ → ここで「この日に確定」 → カレンダーに入れる → 案内を送る（出欠の返事はこれまで通り自動で集まります）。</p>`;
+  await dialog({title:'🗓 担当者会議の日程調整',wide:true,ok:'閉じる',cancel:null,body,onOpen:()=>{render();$('#scMine').onchange=e=>{f.mine=e.target.checked;render();};$('#scOpen').onchange=e=>{f.open=e.target.checked;render();};$('#scNew').onclick=()=>{next={kind:'new'};$('#mCancel').click();};}});
+  if(!next)return;
+  if(next.kind==='new')await schedNewDialog();else if(next.kind==='share')await schedShareDialog(next.x);else if(next.kind==='invite')await sendDialog({kind:'担当者会議',mi:next.mi,user:next.x.user});
+}
 // ---------- ページを整理（Acrobatの「ページを整理」相当） ----------
 const orgSel=new Set();let orgLast=-1;
 function openOrganize(){if(!state.pages.length)return;document.activeElement&&document.activeElement.blur();orgSel.clear();if(state.cur>=0)orgSel.add(state.pages[state.cur].id);$('#org').hidden=false;renderOrg();}
@@ -1681,7 +1816,7 @@ $('#fileIn').onchange=()=>{openFiles(Array.from($('#fileIn').files),$('#fileIn')
 const pick=append=>{$('#fileIn').dataset.append=append?'1':'0';$('#fileIn').click();};
 $('#btnOpen').onclick=()=>pick(false);$('#btnOpen2').onclick=()=>pick(false);$('#btnAdd').onclick=()=>pick(true);
 $('#btnSample').onclick=makeSample;$('#btnBlank').onclick=addBlank;
-$('#btnSave').onclick=saveAll;$('#btnSend').onclick=()=>sendDialog();$('#btnSendLog').onclick=sendLogDialog;$('#btnMeeting').onclick=()=>sendDialog({kind:'担当者会議'});$('#btnSaveSel').onclick=openOrganize;
+$('#btnSave').onclick=saveAll;$('#btnSend').onclick=()=>sendDialog();$('#btnSendLog').onclick=sendLogDialog;$('#btnMeeting').onclick=()=>sendDialog({kind:'担当者会議'});$('#btnSched').onclick=schedListDialog;$('#btnSaveSel').onclick=openOrganize;
 $('#btnUndo').onclick=undo;$('#btnUndo').disabled=true;
 // ---------- 文字認識（OCR）：Tesseract をブラウザ内で動かす。画像は外に送らない ----------
 let ocrWorker=null;
@@ -1786,7 +1921,7 @@ if(ds&&ds.ids&&ds.ids.length){
 // サイドパネル等から「?view=sendlog」「?view=send」「?view=meeting」で開かれたら、その画面を自動で出す
 (function(){const v=new URLSearchParams(location.search).get('view');if(!v)return;
   let mi=null;try{const q=new URLSearchParams(location.search).get('mi');if(q)mi=JSON.parse(q);}catch(e){}
-  const run=()=>{if(v==='sendlog')sendLogDialog();else if(v==='meeting')sendDialog({kind:'担当者会議',...(mi?{mi,user:mi.user||''}:{})});else if(v==='send')sendDialog();};
+  const run=()=>{if(v==='sendlog')sendLogDialog();else if(v==='sched')schedListDialog();else if(v==='schednew')schedNewDialog(mi?{user:mi.user||''}:null);else if(v==='meeting')sendDialog({kind:'担当者会議',...(mi?{mi,user:mi.user||''}:{})});else if(v==='send')sendDialog();};
   if(ds&&ds.ids&&ds.ids.length){let n=0;const t=setInterval(()=>{if((state.pages.length&&!state.isSample)||++n>100){clearInterval(t);run();}},300);}else setTimeout(run,800);})();
 // ---------- PCローカル：オフライン対応・PDFのダブルクリックで開く ----------
 if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{});}
