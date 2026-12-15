@@ -1625,6 +1625,11 @@ function buildTextMime({to,subject,body}){
   return [`To: ${to}`,`Subject: ${mimeWord(subject)}`,'MIME-Version: 1.0','Content-Type: text/plain; charset="UTF-8"','Content-Transfer-Encoding: base64','',b64utf8(body).replace(/.{76}/g,'$&\r\n')].join('\r\n');
 }
 const schedMe=()=>({mail:(localStorage.getItem(EMAIL_KEY)||'').trim(),name:(localStorage.getItem(USER_KEY)||'').trim()});
+// アカウント（メールの@前）→ 関係事業所の表の「担当ケアマネ」表記。管理者（tutomuigei）は全員分を見られる
+const CM_BY_MAIL={akiko:'宮城 秋子','k.ikebe':'池辺 賢児','r.nakamoto':'仲本 律子','y.kuwae':'桑江 良和','a.nagamine':'長嶺 明美',tutomuigei:'伊芸 勉'};
+const schedIsAdmin=()=>/^tutomuigei@/.test(schedMe().mail);
+const myCmName=()=>CM_BY_MAIL[schedMe().mail.split('@')[0]]||'';
+const userIsMine=u=>{if(schedIsAdmin())return true;const cm=normName(myCmName());if(!cm)return true;return (u.rows||[]).some(r=>normName(r.cm)===cm);};
 function schedFamilyText(x,t){const me=schedMe();return `${x.user} 様のサービス担当者会議について、ご都合を伺いたく候補日をお送りします。\n下のリンクを開いて、候補日ごとに ○・△・× を押してください（30秒ほどで済みます）。\n\n${schedUrl(x.id,t,'家族',true)}\n\n${x.c.map((c,i)=>`候補${i+1}：${c}`).join('\n')}${x.place?'\n場所：'+x.place:''}\n\nウッドケア居宅介護支援事業所　${me.name||''}`;}
 function schedMailBody(x,t,label){const me=schedMe();return `${label} 様\n\nお世話になっております。ウッドケア居宅介護支援事業所の${me.name||''}です。\n${x.user} 様のサービス担当者会議について、下記の候補日でご都合を伺います。\n\n${x.c.map((c,i)=>`候補${i+1}：${c}`).join('\n')}${x.place?'\n場所：'+x.place:''}\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n▶ ご都合のご回答はこちら（○△×を押すだけ・返信メール不要）\n${schedUrl(x.id,t,label,false)}\n━━━━━━━━━━━━━━━━━━━━━━━━\n開いた画面で候補日ごとに ○・△・× を選べます。他の事業所のご都合も同じ画面で見られます。\n（開けない場合は、このメールに候補ごとの○△×をご記入のうえ返信してください）\n\n日程が決まりましたら、あらためて正式なご案内をお送りします。\n\n${OFFICE.name}（${OFFICE.corp}）\n${OFFICE.addr}\nTEL ${OFFICE.tel}　FAX ${OFFICE.fax}\nメール ${me.mail}`;}
 // 事業所へメールで送る（宛先リストの mail があるもの・未送信のもの）
@@ -1655,20 +1660,31 @@ async function schedNewDialog(pre){
       <span>差出人</span><input type="text" id="scFrom" value="${esc(localStorage.getItem(USER_KEY)||'')}" placeholder="担当介護支援専門員の名前" style="width:200px">
     </div>
     <div class="f" style="margin-top:10px">送る相手 <span class="muted" style="font-size:11px">（チェックした相手にリンクが渡ります）</span>
-      <div id="scTo" style="border:1px solid var(--line);border-radius:8px;padding:6px 10px;max-height:200px;overflow:auto;font-size:13px"><label><input type="checkbox" id="scFam" checked> 👨‍👩‍👧 ご家族（LINE用の文章をコピーして貼り付け）</label><div id="scOrgs" class="muted">利用者を選ぶと関係事業所が出ます</div></div></div>`;
-  let relData=null;const renderOrgs=()=>{const box=$('#scOrgs');const u=relData&&relData.by[normName($('#scUser').value)];if(!u){box.innerHTML='<span class="muted">利用者を選ぶと関係事業所が出ます（見つからないときは名前を表の表記で）</span>';return;}
+      <div id="scTo" style="border:1px solid var(--line);border-radius:8px;padding:6px 10px;max-height:220px;overflow:auto;font-size:13px"><label><input type="checkbox" id="scFam" checked> 👨‍👩‍👧 ご家族（LINE用の文章をコピーして貼り付け）</label><div id="scOrgs" class="muted">利用者を選ぶと関係事業所が出ます</div><div id="scExtra"></div></div>
+      <div style="margin-top:6px"><input type="text" id="scQ" placeholder="🔍 関係先にない相手を探す（事業所名・担当者名、またはメールアドレスを入れてEnter）" style="width:100%" autocomplete="off"><div id="scHits" style="max-height:140px;overflow:auto;font-size:12px"></div></div></div>`;
+  let relData=null;const extra=[];const renderExtra=()=>{$('#scExtra').innerHTML=extra.map((c,i)=>`<label style="display:block"><input type="checkbox" class="scEx" data-i="${i}" checked> ${esc(c.label)} <span class="muted">✉ ${esc(c.to)}</span> <a href="#" data-x="${i}" class="muted">外す</a></label>`).join('');$$('#scExtra [data-x]').forEach(a=>a.onclick=e=>{e.preventDefault();extra.splice(+a.dataset.x,1);renderExtra();});};
+  const addExtra=(label,to)=>{if(!/@/.test(to)){msg('メールアドレスの相手だけ追加できます（FAXにはリンクを送れません）');return;}if(extra.some(c=>c.to===to)){msg('すでに入っています');return;}extra.push({label,to});renderExtra();msg(`${label} を送る相手に入れました`);};
+  const renderOrgs=()=>{const box=$('#scOrgs');const u=relData&&relData.by[normName($('#scUser').value)];if(!u){box.innerHTML='<span class="muted">利用者を選ぶと関係事業所が出ます（見つからないときは名前を表の表記で）</span>';return;}
     const seen=new Set();const items=u.rows.filter(r=>{if(seen.has(r.org))return false;seen.add(r.org);return true;});
     box.innerHTML=items.map((r,i)=>{const m=(r.mail||'').split(/[、,]/)[0].trim();return `<label style="display:block"><input type="checkbox" class="scOrg" data-i="${i}" ${m?'checked':'disabled'}> ${esc(r.org)} <span class="muted">${esc(r.kind||'')}　${m?'✉ '+esc(m):(r.fax?'📠 FAXのみ（電話で確認してください）':'連絡先なし')}</span></label>`;}).join('')||'<span class="muted">関係事業所がありません</span>';box.dataset.items=JSON.stringify(items);
     const pl=$('#scPlace');const a=userAddr($('#scUser').value);if(a&&/^(ご利用者宅|ご本人宅|本人宅|利用者宅|自宅|ご自宅)$/.test(pl.value.trim()))pl.value='ご利用者宅（'+a+'）';};
   const ok=await dialog({title:'🗓 担当者会議の日程調整をつくる',wide:true,ok:'作成する',body,onOpen:()=>{
     $$('.scS').forEach(s=>s.onchange=()=>{const e=s.parentElement.querySelector('.scE');const [h,m]=s.value.split(':').map(Number);if(!isNaN(h)){const t=h*60+m+45;e.value=`${String(Math.floor(t/60)%24).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`;}});
     $('#scUser').oninput=renderOrgs;
-    loadRelations(false).then(d=>{relData=d;lastRel=d;$('#scUsers').innerHTML=Object.values(d.by).map(u=>`<option value="${esc(u.name)}">`).join('');$('#scRelMsg').textContent='';if(!$('#scUser').value){const g=guessUser(d.by);if(g)$('#scUser').value=d.by[g].name;}renderOrgs();}).catch(e=>{$('#scRelMsg').textContent='関係先の表を読めませんでした（宛先は一覧から後で送れます）';});}});
+    const fillUsers=()=>{if(!relData)return;const all=Object.values(relData.by);const mine=all.filter(userIsMine);const list=($('#scAllU')&&$('#scAllU').checked)||!mine.length?all:mine;$('#scUsers').innerHTML=list.map(u=>`<option value="${esc(u.name)}">`).join('');$('#scRelMsg').innerHTML=schedIsAdmin()||!myCmName()?'':`担当：${esc(myCmName())}（${mine.length}人）<label style="margin-left:8px"><input type="checkbox" id="scAllU" ${($('#scAllU')&&$('#scAllU').checked)?'checked':''}> 他のケアマネの利用者も出す</label>`;const cb=$('#scAllU');if(cb)cb.onchange=fillUsers;};
+    let gTimer=null,gSeq=0;const normQ=t=>String(t||'').toLowerCase().replace(/[\s　\-－‐()（）]/g,'');
+    const renderHits=(q,gRows)=>{const box=$('#scHits');if(!q){box.innerHTML='';return;}const bk=loadBook().filter(c=>c.email&&(normQ(c.name).includes(normQ(q))||normQ(c.email).includes(normQ(q)))).slice(0,10).map(c=>({label:c.name,to:c.email,src:'宛先帳'}));const g=(gRows||[]).filter(c=>c.email).slice(0,10).map(c=>({label:c.name,to:c.email,src:'Googleの連絡先'}));const all=[...bk,...g];
+      box.innerHTML=all.length?all.map((c,i)=>`<div class="hit" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 8px;border-bottom:1px solid var(--line)"><span><b>${esc(c.label)}</b> <span class="muted">${esc(c.to)}　${c.src}</span></span><button type="button" class="chip add" data-i="${i}">＋ 追加</button></div>`).join(''):`<div class="muted" style="padding:4px 8px">見つかりません。メールアドレスをそのまま入れてEnterでも追加できます</div>`;
+      box.querySelectorAll('button[data-i]').forEach(b=>b.onclick=()=>{const c=all[+b.dataset.i];addExtra(c.label,c.to);$('#scQ').value='';box.innerHTML='';});};
+    $('#scQ').oninput=()=>{const q=$('#scQ').value.trim();renderHits(q,[]);clearTimeout(gTimer);if(!q)return;gTimer=setTimeout(async()=>{const seq=++gSeq;try{const r=await googleSearch(q);if(seq!==gSeq)return;renderHits($('#scQ').value.trim(),r);}catch(e){console.warn(e);}},350);};
+    $('#scQ').onkeydown=e=>{if(e.key!=='Enter')return;e.preventDefault();const v=$('#scQ').value.trim();if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)){addExtra('直接入力',v);$('#scQ').value='';$('#scHits').innerHTML='';}else{const first=$('#scHits button[data-i]');if(first)first.click();}};
+    loadRelations(false).then(d=>{relData=d;lastRel=d;fillUsers();if(!$('#scUser').value){const g=guessUser(d.by);if(g)$('#scUser').value=d.by[g].name;}renderOrgs();}).catch(e=>{$('#scRelMsg').textContent='関係先の表を読めませんでした（宛先は一覧から後で送れます）';});}});
   if(!ok)return;
   const user=$('#scUser').value.trim();if(!user){msg('利用者名を入れてください');return;}
   const cands=$$('.scD').map((d,i)=>candLabel(d.value,$$('.scS')[i].value,$$('.scE')[i].value)).filter(Boolean);if(cands.length<2){msg('候補日を2つ以上入れてください');return;}
   const items=JSON.parse(($('#scOrgs').dataset.items)||'[]');const to=[];
   $$('.scOrg:checked').forEach(cb=>{const r=items[+cb.dataset.i];if(r)to.push({label:r.org,to:(r.mail||'').split(/[、,]/)[0].trim()});});
+  $$('.scEx:checked').forEach(cb=>{const c=extra[+cb.dataset.i];if(c)to.push({label:c.label,to:c.to});});
   if($('#scFam').checked)to.push({label:'家族',to:''});
   const from=$('#scFrom').value.trim();if(from)try{localStorage.setItem(USER_KEY,from);}catch(e){}
   const id=Date.now().toString(36);const x={row:0,id,at:fmtDT(new Date()),sender:schedMe().mail,user,c:cands,place:$('#scPlace').value.trim(),status:'調整中',fixed:'',ans:{},to};
