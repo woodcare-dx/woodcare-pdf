@@ -1354,16 +1354,16 @@ let gcWarm=false;
 const REL_KEY='woodcare-pdf-rel';
 const normName=t=>String(t||'').replace(/[\s　]/g,'').replace(/[Ａ-Ｚａ-ｚ０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
 async function loadRelations(force){
-  try{if(!force){const c=JSON.parse(localStorage.getItem(REL_KEY)||'null');if(c&&c.d&&c.d.addr&&Date.now()-c.t<6*3600e3)return c.d;}}catch(e){}
+  try{if(!force){const c=JSON.parse(localStorage.getItem(REL_KEY)||'null');if(c&&c.d&&c.d.addr&&c.d.kana&&Date.now()-c.t<6*3600e3)return c.d;}}catch(e){}
   await ensureScopes([SHEETS_SCOPE]);
   const get=async rng=>{const r=await driveFetch(`https://sheets.googleapis.com/v4/spreadsheets/${REL_SHEET_ID}/values/${encodeURIComponent(rng)}`);const j=await r.json();return j.values||[];};
   const rows=await get('関係事業所!A2:L');let fam=[];try{fam=await get('家族連絡先!A2:E');}catch(e){}
   // 利用者の住所（利用者と事業所_ウッドケア「利用者の基本」毎朝更新）→ 担当者会議の場所・地図リンクに使う
-  const addr={};try{const r2=await driveFetch(`https://sheets.googleapis.com/v4/spreadsheets/${ADDR_SHEET_ID}/values/${encodeURIComponent('利用者の基本!A2:D')}`);const j2=await r2.json();(j2.values||[]).forEach(r=>{if(r[0]&&r[3])addr[normName(r[0])]=String(r[3]).replace(/\s+/g,' ').trim();});}catch(e){console.warn('住所の表を読めません',e);}
+  const addr={},kana={};try{const r2=await driveFetch(`https://sheets.googleapis.com/v4/spreadsheets/${ADDR_SHEET_ID}/values/${encodeURIComponent('利用者の基本!A2:D')}`);const j2=await r2.json();(j2.values||[]).forEach(r=>{if(r[0]&&r[3])addr[normName(r[0])]=String(r[3]).replace(/\s+/g,' ').trim();if(r[0]&&r[1])kana[normName(r[0])]=String(r[1]);});}catch(e){console.warn('住所の表を読めません',e);}
   const by={};rows.forEach(r=>{const [ym,name,id,cm,no,org,kind,fax,mail]=r;if(!name)return;const k=normName(name);(by[k]=by[k]||{name,rows:[],fam:[]}).rows.push({ym,cm,no,org,kind,fax:fax||'',mail:mail||''});});
   Object.values(by).forEach(u=>{const latest=u.rows.map(r=>r.ym).sort().pop();u.rows=u.rows.filter(r=>r.ym===latest);u.ym=latest;});
   fam.forEach(r=>{const [name,rel,who,tel,mail]=r;if(!name)return;const k=normName(name);(by[k]=by[k]||{name,rows:[],fam:[]}).fam.push({rel,who,tel:tel||'',mail:mail||''});});
-  const d={by,addr,t:Date.now()};try{localStorage.setItem(REL_KEY,JSON.stringify({t:Date.now(),d}));}catch(e){}
+  const d={by,addr,kana,t:Date.now()};try{localStorage.setItem(REL_KEY,JSON.stringify({t:Date.now(),d}));}catch(e){}
   return d;
 }
 function guessUser(by){const doc=normName(state.docName||'');if(!doc)return '';let best='';Object.keys(by).forEach(k=>{if(k&&doc.includes(k)&&k.length>best.length)best=k;});return best;}
@@ -2042,11 +2042,21 @@ function wcChime(){try{const AC=window.AudioContext||window.webkitAudioContext;i
   const zen2han=t=>String(t).replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
   const insert=(el,text)=>{const s=el.selectionStart??el.value.length,e=el.selectionEnd??el.value.length;el.value=el.value.slice(0,s)+text+el.value.slice(e);const p=s+text.length;try{el.setSelectionRange(p,p);}catch(x){}el.dispatchEvent(new Event('input',{bubbles:true}));el.focus();};
   // 利用者名を言葉の中から探す（「花城さん」「花城清福さん」どちらでも）
-  const findUser=async text=>{let rel=lastRel;if(!rel){try{rel=lastRel=await loadRelations(false);}catch(e){return '';}}
-    const t=normName(text).replace(/(さん|様|さま)/g,'');const all=Object.values(rel.by||{});
-    let hit=all.filter(u=>t.includes(normName(u.name)));if(hit.length)return hit.sort((a,b)=>b.name.length-a.name.length)[0].name;
-    const sur=all.map(u=>({u,s:String(u.name).split(/[\s　]/)[0]})).filter(x=>x.s.length>=2&&t.includes(normName(x.s)));const mine=sur.filter(x=>userIsMine(x.u));const pool=mine.length?mine:sur;
-    return pool.length===1?pool[0].u.name:'';};
+  // 利用者名を言葉の中から探す。音声は漢字を聞き間違えやすい（「伊藝」→「池井」など）ので、
+  // ①フルネーム一致 ②読み（カナ）一致 ③下の名前の一致 ④名字の一致 の順に探す
+  // 名字によく使われる旧字・異体字を同じ字として扱う（伊芸＝伊藝、渡辺＝渡邊・渡邉 など）
+  const ITAI={'藝':'芸','邊':'辺','邉':'辺','澤':'沢','濱':'浜','齋':'斉','齊':'斉','斎':'斉','髙':'高','﨑':'崎','嵜':'崎','國':'国','嶋':'島','嶌':'島','龍':'竜','櫻':'桜','眞':'真','惠':'恵','榮':'栄','德':'徳','廣':'広','實':'実','藏':'蔵','壽':'寿','彌':'弥','冨':'富','條':'条','與':'与','禮':'礼','傳':'伝','嘉':'嘉'};
+  const itai=t=>String(t||'').replace(/[藝邊邉澤濱齋齊斎髙﨑嵜國嶋嶌龍櫻眞惠榮德廣實藏壽彌冨條與禮傳]/g,c=>ITAI[c]||c);
+  const hira=t=>String(t||'').replace(/[ァ-ン]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).replace(/[\s　・]/g,'');
+  const findUser=async text=>{let rel=lastRel;if(!rel||!rel.kana){try{rel=lastRel=await loadRelations(!rel||!rel.kana);}catch(e){if(!rel)return '';}}
+    const nn=x=>itai(normName(x));const t=nn(text).replace(/(さん|様|さま|ちゃん|くん)/g,'');const th=hira(t);const all=Object.values(rel.by||{});const kana=rel.kana||{};
+    const pick=list=>{if(!list.length)return '';const mine=list.filter(userIsMine);const pool=mine.length?mine:list;return pool.length===1?pool[0].name:'';};
+    let hit=all.filter(u=>t.includes(nn(u.name)));if(hit.length)return hit.sort((a,b)=>b.name.length-a.name.length)[0].name;
+    hit=all.filter(u=>{const k=hira(kana[normName(u.name)]);return k.length>=3&&th.includes(k);});let r=pick(hit);if(r)return r;
+    const parts=u=>{const p=String(u.name).split(/[\s　]+/);return {sur:p[0]||'',giv:p.slice(1).join('')};};
+    hit=all.filter(u=>{const g=nn(parts(u).giv);return g.length>=2&&t.includes(g);});r=pick(hit);if(r)return r;
+    hit=all.filter(u=>{const k=String(kana[normName(u.name)]||'').split(/[\s　]+/);const gk=hira(k.slice(1).join(''));return gk.length>=2&&th.includes(gk);});r=pick(hit);if(r)return r;
+    hit=all.filter(u=>{const s2=nn(parts(u).sur);return s2.length>=2&&t.includes(s2);});return pick(hit);};
   // 「12月22日の14時半」→ 日付・時刻
   const parseWhen=text=>{const t=zen2han(text);const d=t.match(/(\d{1,2})月(\d{1,2})日/);const h=t.match(/(\d{1,2})時(半|(\d{1,2})分)?/);if(!d)return null;const now=new Date();let y=now.getFullYear();const mo=+d[1];if(mo<now.getMonth()+1-1)y++;
     const date=`${y}-${String(mo).padStart(2,'0')}-${String(+d[2]).padStart(2,'0')}`;let time='';if(h){let hh=+h[1];if(/午後/.test(t)&&hh<12)hh+=12;const mm=h[2]==='半'?30:(+h[3]||0);time=`${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;}return {date,time};};
@@ -2055,6 +2065,9 @@ function wcChime(){try{const AC=window.AudioContext||window.webkitAudioContext;i
     const short=text.replace(/[\s、。]/g,'').length<=22; // 短い言葉は「命令」、長い言葉は「入力」として扱う
     const typeIn=()=>{if(target&&document.body.contains(target)){insert(target,text);say('✍ 入力しました',text,3500);return true;}return false;};
     if(!short&&typeIn())return;
+    // 作成画面の「利用者」欄にカーソルがあるとき、または作成画面で名前だけを言ったとき → 名前を探して正しい表記で入れる
+    if($('#scUser')&&(target===$('#scUser')||!/日程|調整|案内|記録|閉じ|保存|月.*日/.test(text))){const u=await findUser(text);if(u){const f=$('#scUser');f.value=u;f.dispatchEvent(new Event('input',{bubbles:true}));say(`👤 ${u} 様にしました`,`聞き取り：「${text}」`,4500);return;}
+      if(target===$('#scUser')){say('🤔 利用者が見つかりませんでした',`聞き取り：「${text}」　名字だけ・下の名前だけでも探せます。一覧から選ぶこともできます`,7000);return;}}
     // 2) 日程調整の作成画面が開いていて日時を言ったら、空いている候補日の欄に入れる
     const w=parseWhen(text);
     if(w&&$('.scD')){const ds=$$('.scD'),ss=$$('.scS');let i=ds.findIndex(x=>x.dataset.voiced!=='1');if(i<0)i=0;ds[i].value=w.date;ds[i].dataset.voiced='1';if(w.time){ss[i].value=w.time;ss[i].dispatchEvent(new Event('change'));}say(`🗓 候補${i+1}に入れました`,text,4000);return;}
