@@ -1590,6 +1590,10 @@ async function sendDialog(pre){
       // 1b. 利用者の候補
       if(q&&relData){const us=Object.values(relData.by).filter(x=>normName(x.name)!==normName($('#skUser').value)&&norm(x.name).includes(q)).slice(0,5);
         if(us.length){parts.push(head('利用者を選ぶ → その人の関係先を表示'));us.forEach(x=>parts.push(`<div class="hit" data-u="${esc(x.name)}" style="padding:5px 10px;cursor:pointer;border-bottom:1px solid var(--line)">👤 ${esc(x.name)} <span class="muted">（${x.rows.length}件の関係先）</span></div>`));}}
+      // 1c. 関係事業所の表全体から事業所名で探す（ほかの利用者の関係先も）
+      if(q&&relData){const seen=new Set(all.map(c=>c.label+'|'+(c.mail||'')+'|'+(c.fax||'')));const hits=[];
+        for(const x of Object.values(relData.by))for(const r of (x.rows||[])){if(!(r.mail||r.fax))continue;if(!norm(r.org||'').includes(q))continue;const k=r.org+'|'+(r.mail||'')+'|'+(r.fax||'');if(seen.has(k))continue;seen.add(k);hits.push({label:r.org,sub:r.kind,mail:r.mail,fax:r.fax});if(hits.length>=20)break;}
+        if(hits.length){parts.push(head('関係事業所の表から（ほかの利用者の関係先も含む）'));hits.forEach(c=>parts.push(rowWith(all,c)));}}
       // 2. 宛先帳・Googleの連絡先（入力があるとき）
       if(q){const bk=loadBook().filter(c=>(c.email||c.fax)&&(norm(c.name).includes(q)||norm(c.email).includes(q)||norm(c.fax).includes(q)));
         if(bk.length){parts.push(head('宛先帳'));bk.slice(0,20).forEach(c=>parts.push(rowWith(all,{label:c.name,mail:c.email,fax:c.fax})));}
