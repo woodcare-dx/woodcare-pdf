@@ -238,6 +238,7 @@ span#docname:empty{display:none}
     <button id="btnSend" title="メールまたはFAX（eFax）で外部へ送る">✉ 外部へ送信</button>
     <button id="btnSendLog" title="送ったものと返事の状況">📋 送信の記録</button>
     <button id="btnMeeting" title="担当者会議の案内を関係事業所すべてに一斉送信し、出欠の返事を追いかける">📅 担当者会議</button>
+    <button id="btnShokai" title="利用者を選んで、関係事業所ごとの照会状を作って送る">📝 照会状</button>
     <button id="btnSched" title="担当者会議の候補日を家族（LINE）と事業所（メール）に送り、○△×を集めて日時を決める">🗓 日程調整</button>
   </div>
 
@@ -300,7 +301,7 @@ span#docname:empty{display:none}
         <button id="wcSound" class="wc-sound" title="起動音のオン／オフ">🔔</button>
       </div>
       <h2 id="emptyMsg">PDFを開くか、ここにドロップしてください</h2>
-      <div class="row wc-actions" style="justify-content:center;flex-wrap:wrap;gap:8px"><button id="btnOpen2" class="primary">📂 PDFを開く</button><button id="btnWSched">🗓 日程調整</button><button id="btnWMeet">📅 担当者会議の案内</button><button id="btnWLog">📋 送信の記録</button><button id="btnSample" class="muted">サンプルで試す</button></div>
+      <div class="row wc-actions" style="justify-content:center;flex-wrap:wrap;gap:8px"><button id="btnOpen2" class="primary">📂 PDFを開く</button><button id="btnWSched">🗓 日程調整</button><button id="btnWMeet">📅 担当者会議の案内</button><button id="btnWShokai">📝 照会状</button><button id="btnWLog">📋 送信の記録</button><button id="btnSample" class="muted">サンプルで試す</button></div>
       <p class="wc-note">結合・回転・並べ替え、文字や日付・印影の書き込み、マーカー・修正テープ。ファイルはこのパソコンの中だけで処理され、外部には送られません。</p>
     </div>
   </div>
@@ -1397,6 +1398,7 @@ const HP_QR_B64='iVBORw0KGgoAAAANSUhEUgAAAN4AAADeAQAAAAB6HIMaAAACEElEQVR4Xu1YMW7
 const OFFICE={name:'ウッドケア居宅介護支援事業所',corp:'合同会社ウッドケア',addr:'〒904-1202　沖縄県国頭郡金武町字伊芸214番地',tel:'050-1754-6337',fax:'098-993-5708'};
 const wareki=d=>{const y=d.getFullYear()-2018;return `令和${y===1?'元':y}年${d.getMonth()+1}月${d.getDate()}日`;};
 const youbi=d=>'日月火水木金土'[d.getDay()];
+const SHOKAI_TPL=[{"s": "共通", "k": "基本 全部 共通", "t": "居宅サービス計画書（原案）について、ご意見や修正が必要な点があればお知らせください。"}, {"s": "共通", "k": "基本 全部 共通", "t": "サービス提供時のご本人のご様子で、気になる点や変化があればお知らせください。"}, {"s": "共通", "k": "基本 全部 共通", "t": "支援にあたって、関係者で共有しておくべき留意点があればお知らせください。"}, {"s": "共通", "k": "基本 全部 共通", "t": "在宅生活を続けるうえでの課題と、サービスの内容・回数・時間帯・役割分担についてご意見をお願いします。"}, {"s": "共通", "k": "欠席 担当者会議", "t": "サービス担当者会議を欠席される場合の照会です。上記についてご意見をお願いします。"}, {"s": "デイサービス", "k": "デイ 通所介護 通所 地域密着", "t": "食事の摂取量・むせ・食事形態について、デイでのご様子をお知らせください。"}, {"s": "デイサービス", "k": "デイ 通所介護 通所 入浴", "t": "入浴時の動作（浴槽のまたぎ・洗身）や介助の程度、皮膚の状態についてお知らせください。"}, {"s": "デイサービス", "k": "デイ 通所介護 通所 排泄", "t": "排泄の状況（失禁の有無・トイレ動作・パッドの使用）についてお知らせください。"}, {"s": "デイサービス", "k": "デイ 通所介護 通所 送迎", "t": "送迎時の乗り降りや玄関までの移動、ご家族の見送り状況についてお知らせください。"}, {"s": "デイサービス", "k": "デイ 通所介護 通所 レク 交流", "t": "レクリエーションへの参加や、他の利用者・職員との交流の様子をお知らせください。"}, {"s": "デイサービス", "k": "デイ 通所介護 通所 機能訓練 リハ", "t": "機能訓練の内容と、歩行・立ち上がりなど身体機能の変化についてお知らせください。"}, {"s": "デイサービス", "k": "デイ 通所介護 通所 服薬", "t": "デイでの服薬の状況（飲み忘れ・介助の要否）についてお知らせください。"}, {"s": "デイサービス", "k": "デイ 通所介護 通所 口腔", "t": "口腔ケア（歯みがき・義歯の手入れ）の状況についてお知らせください。"}, {"s": "デイサービス", "k": "デイ 通所介護 通所 欠席 利用状況", "t": "利用回数・欠席の頻度と、休まれる理由で気になる点があればお知らせください。"}, {"s": "訪問介護", "k": "ヘルパー 訪問介護 ホームヘルプ 生活援助", "t": "生活援助（買い物・調理・掃除・洗濯・ごみ出し）の状況と、ご本人ができていることをお知らせください。"}, {"s": "訪問介護", "k": "ヘルパー 訪問介護 ホームヘルプ 身体介護", "t": "身体介護（入浴・清拭・整容・排泄介助）の状況と、介助量の変化についてお知らせください。"}, {"s": "訪問介護", "k": "ヘルパー 訪問介護 ホームヘルプ 服薬", "t": "服薬確認の状況（飲み忘れ・残薬）についてお知らせください。"}, {"s": "訪問介護", "k": "ヘルパー 訪問介護 ホームヘルプ 通院", "t": "通院介助の状況と、受診時に気になったことをお知らせください。"}, {"s": "訪問介護", "k": "ヘルパー 訪問介護 ホームヘルプ 住環境 安全", "t": "室内の環境（段差・転倒の危険・冷暖房・衛生）で気になる点をお知らせください。"}, {"s": "ショートステイ", "k": "ショート 短期入所 ショートステイ", "t": "ショートステイ利用中の生活の様子（食事・睡眠・排泄・夜間の状況）をお知らせください。"}, {"s": "ショートステイ", "k": "ショート 短期入所 ショートステイ 家族 介護負担", "t": "ご家族の介護負担の軽減や、急な利用が必要になった場合の受け入れについてご意見をお願いします。"}, {"s": "福祉用具", "k": "福祉用具 用具 レンタル 貸与 ベッド", "t": "特殊寝台（ベッド）・付属品の使用状況と、起き上がり・立ち上がりの様子についてお知らせください。"}, {"s": "福祉用具", "k": "福祉用具 用具 レンタル 貸与 車いす 車椅子", "t": "車いすの使用状況と、移乗や移動の安全面についてお知らせください。"}, {"s": "福祉用具", "k": "福祉用具 用具 レンタル 貸与 手すり 歩行器 杖 スロープ", "t": "手すり・歩行器・杖・スロープなどの使用状況と、用具の適合（高さ・種類）についてご意見をお願いします。"}, {"s": "福祉用具", "k": "福祉用具 用具 レンタル 貸与 床ずれ 褥瘡 マット", "t": "床ずれ予防用具（マットレス等）の必要性と使用状況についてご意見をお願いします。"}, {"s": "福祉用具", "k": "福祉用具 用具 レンタル 貸与 継続 必要性", "t": "現在の福祉用具の継続の必要性と、追加・変更が望ましい用具があればお知らせください。"}, {"s": "訪問看護", "k": "看護 訪問看護 ナース 病状", "t": "現在の病状とバイタルの状況、今後の見通しについてお知らせください。"}, {"s": "訪問看護", "k": "看護 訪問看護 ナース 緊急 急変", "t": "急変時の対応方法と、連絡の目安（どんな症状なら連絡するか）についてお知らせください。"}, {"s": "訪問看護", "k": "看護 訪問看護 ナース 服薬 医療処置", "t": "服薬管理や医療処置（褥瘡・カテーテル・インスリン等）の状況と留意点をお知らせください。"}, {"s": "訪問看護", "k": "看護 訪問看護 ナース 看取り ターミナル", "t": "今後の療養の方針（看取りを含む）について、ご本人・ご家族の意向を踏まえたご意見をお願いします。"}, {"s": "リハビリ", "k": "リハ リハビリ 訪問リハ 通所リハ デイケア", "t": "リハビリの内容と、歩行・ADLなど機能の変化、今後の目標についてお知らせください。"}, {"s": "リハビリ", "k": "リハ リハビリ 訪問リハ 通所リハ デイケア 転倒", "t": "転倒予防のために、ご本人・ご家族・他のサービスで気をつける点をお知らせください。"}, {"s": "主治医", "k": "医師 主治医 病院 クリニック 医療 居宅療養管理指導", "t": "現在の病状と治療方針、生活やサービス利用上の留意点についてご教示ください。"}, {"s": "主治医", "k": "医師 主治医 病院 クリニック 医療 運動 入浴", "t": "運動・入浴・食事などの制限や注意点があればご教示ください。"}, {"s": "主治医", "k": "医師 主治医 病院 クリニック 医療 急変", "t": "急変時の連絡方法と、受診・救急搬送の目安についてご教示ください。"}, {"s": "主治医", "k": "医師 主治医 病院 クリニック 医療 サービス 必要性", "t": "（　　　）サービスの利用について、医学的な観点からの必要性や留意点をご教示ください。"}, {"s": "歯科", "k": "歯科 歯医者 口腔 義歯", "t": "口腔内の状態や義歯の適合、口腔ケアで気をつける点をご教示ください。"}, {"s": "薬剤師", "k": "薬局 薬剤師 薬 服薬 居宅療養管理指導", "t": "服薬状況（飲み忘れ・残薬・副作用）と、服薬を続けるための工夫についてご教示ください。"}, {"s": "栄養士", "k": "栄養 栄養士 食事 体重", "t": "栄養状態・体重の変化と、食事内容や形態についての留意点をご教示ください。"}];
 async function addCoverPage(bytes,mi){
   // A4をキャンバスに描いて（文字はアプリの書き込みと同じ方式で画像化）1枚目に差し込む
   const K=2.6,W=595.28,H=841.89,L=56,R=W-56;const c=document.createElement('canvas');c.width=Math.round(W*K);c.height=Math.round(H*K);const g=c.getContext('2d');
@@ -1412,6 +1414,32 @@ async function addCoverPage(bytes,mi){
   txt(wareki(today),R,y,10.5,{align:'right'});y+=30;
   txt(`${mi.to||''}`,L,y,12);y+=19;txt('ご担当者　様',L,y,12);y+=26;
   txt(OFFICE.name,R,y,10.5,{align:'right'});y+=15;txt(`介護支援専門員　${mi.from||''}`,R,y,10.5,{align:'right'});y+=44;
+  if(mi.type==='shokai'){
+    // ===== 照会状（宛先ごとに作る）=====
+    txt('照　会　状',W/2,y,20,{align:'center',bold:true});y+=34;
+    const due2=dd?`${wareki(dd)}（${youbi(dd)}）`:'';
+    const sb=`拝啓　時下ますますご清栄のこととお慶び申し上げます。平素は格別のご高配を賜り、厚くお礼申し上げます。\n${mi.user||''} 様の居宅サービス計画の作成にあたり、下記の事項について照会いたします。ご多忙のところ恐縮ですが、${due2?due2+'までに':''}ご回答くださいますようお願い申し上げます。`;
+    for(const ln of wrap(sb,11,R-L)){txt(ln,L,y,11);y+=19;}
+    txt('敬具',R,y,11,{align:'right'});y+=30;
+    txt('記',W/2,y,14,{align:'center',bold:true});y+=26;
+    const row2=(k,v,fs)=>{fs=fs||11;const lines=wrap(v,fs,R-L-150).slice(0,16);txt(k,L+20,y,11,{bold:true});const lh=Math.round(fs*1.55);lines.forEach((ln,i)=>{txt(ln,L+130,y+i*lh,fs);});y+=lh*lines.length+8;};
+    row2('１．利用者',`${mi.user||''} 様`);
+    {const qn=(mi.q||'').split('\n').filter(x=>x.trim()).length;row2('２．照会事項',mi.q||'',qn>6?9.5:qn>4?10.5:11);}
+    if(due2)row2('３．回答期限',due2);
+    // 回答欄が1枚目に収まらないときは、2枚目の「回答書」にする
+    const fy0=H-96-22;const sep=(fy0-(y+17*3+24))<150;mi._sepAns=sep;
+    row2(due2?'４．回答方法':'３．回答方法',sep?`別紙「回答書」にご記入のうえ FAX（${OFFICE.fax}）でご返送いただくか、メールのリンクからご回答ください。`:`下の回答欄にご記入のうえ FAX（${OFFICE.fax}）でご返送いただくか、メールのリンクからご回答ください。`);
+    txt('以上',R,y,11,{align:'right'});y+=16;
+    if(!sep){
+    // 回答欄（下の事業所情報の上まで使う）
+    const top=y,bh=Math.max(150,fy0-top);
+    rect(L,top,R-L,bh,0.9,'#444');g.fillStyle='rgba(47,125,79,.08)';g.fillRect(L,top,R-L,22);line(L,top+22,R,top+22,0.8,'#444');
+    txt('回　答　欄',L+10,top+16,11,{bold:true});txt(`返送先 FAX ${OFFICE.fax}　ウッドケア居宅介護支援事業所　${mi.from||''} 宛`,R-10,top+16,9,{align:'right'});
+    const infoY=top+bh-30;for(let ly=top+46;ly<infoY-6;ly+=24)line(L+12,ly,R-12,ly,0.5,'#999');
+    line(L,infoY-8,R,infoY-8,0.6,'#444');
+    txt('回答日：　　　年　　月　　日',L+12,infoY+12,10);txt('事業所名：',L+190,infoY+12,10);line(L+240,infoY+15,L+380,infoY+15,0.5,'#666');txt('ご担当者：',L+390,infoY+12,10);line(L+440,infoY+15,R-12,infoY+15,0.5,'#666');
+    }
+  }else{
   txt('サービス担当者会議のご案内',W/2,y,18,{align:'center',bold:true});y+=36;
   const body=`拝啓　時下ますますご清栄のこととお慶び申し上げます。平素は格別のご高配を賜り、厚くお礼申し上げます。\nさて、下記のとおり ${mi.user||''} 様 のサービス担当者会議を開催いたします。ご多忙のところ恐縮ですが、ご出席くださいますようお願い申し上げます。\nご出席の可否を、${dd?`${dd.getMonth()+1}月${dd.getDate()}日（${youbi(dd)}）までに`:''}このご案内への返信（メールまたはFAX）にてお知らせください。`;
   for(const ln of wrap(body,11,R-L)){txt(ln,L,y,11);y+=19;}
@@ -1430,6 +1458,7 @@ async function addCoverPage(bytes,mi){
   rect(L+12,top+36,10,10,0.8,'#333');txt('出席します',L+27,top+45,11);rect(L+120,top+36,10,10,0.8,'#333');txt('欠席します（下記にご意見をお願いします）',L+135,top+45,11);
   txt('事業所名：',L+12,top+68,10);line(L+68,top+71,L+270,top+71);txt('ご担当者：',L+290,top+68,10);line(L+346,top+71,R-12,top+71);
   txt('ご意見：',L+12,top+92,10);line(L+58,top+95,R-12,top+95);line(L+12,top+112,R-12,top+112);
+  }
   // 下段：事業所情報＋ロゴ＋ホームページQR
   const fy=H-96;line(L,fy-12,R,fy-12,1.5,'#2f7d4f');
   const img=src=>new Promise(res=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>res(null);im.src=src;});
@@ -1438,6 +1467,18 @@ async function addCoverPage(bytes,mi){
   let fx=L+54,fyy=fy+8;txt(`${OFFICE.name}（${OFFICE.corp}）`,fx,fyy,10,{bold:true});fyy+=13;txt(OFFICE.addr,fx,fyy,9);fyy+=13;txt(`TEL ${OFFICE.tel}　／　FAX ${OFFICE.fax}`,fx,fyy,9);fyy+=13;txt(`メール ${me}`,fx,fyy,9);fyy+=13;txt(`ホームページ ${HP_URL}`,fx,fyy,9);
   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.9));const jpg=new Uint8Array(await blob.arrayBuffer());
   const out=await PDFDocument.create();const page=out.addPage([W,H]);const im=await out.embedJpg(jpg);page.drawImage(im,{x:0,y:0,width:W,height:H});
+  if(mi.type==='shokai'&&mi._sepAns){ // 2枚目：回答書
+    g.setTransform(1,0,0,1,0,0);g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.scale(K,K);let y2=64;
+    txt(`ウッドケア居宅介護支援事業所　介護支援専門員　${mi.from||''}　宛`,L,y2,11);y2+=16;txt(`（FAX ${OFFICE.fax}）`,L,y2,10,{color:'#555'});y2+=40;
+    txt('回　答　書',W/2,y2,20,{align:'center',bold:true});y2+=30;
+    txt(`利用者：${mi.user||''} 様　　　照会日：${wareki(today)}`,W/2,y2,11,{align:'center'});y2+=26;
+    g.font=`400 9.5px ${FF}`;const ql=wrap('照会事項：\n'+(mi.q||''),9.5,R-L-16).slice(0,18);g.fillStyle='rgba(47,125,79,.07)';g.fillRect(L,y2-12,R-L,ql.length*14+12);ql.forEach((ln,i)=>txt(ln,L+8,y2+i*14,9.5,{color:'#333'}));y2+=ql.length*14+14;
+    const fy2=H-80;const top2=y2,bh2=fy2-top2-40;rect(L,top2,R-L,bh2,0.9,'#444');g.fillStyle='rgba(47,125,79,.08)';g.fillRect(L,top2,R-L,22);line(L,top2+22,R,top2+22,0.8,'#444');txt('回　答　欄',L+10,top2+16,11,{bold:true});
+    for(let ly=top2+48;ly<top2+bh2-8;ly+=26)line(L+12,ly,R-12,ly,0.5,'#999');
+    const iy=top2+bh2+24;txt('回答日：　　　年　　月　　日',L,iy,10.5);txt('事業所名：',L+180,iy,10.5);line(L+232,iy+3,L+370,iy+3,0.5,'#666');txt('ご担当者：',L+380,iy,10.5);line(L+432,iy+3,R,iy+3,0.5,'#666');
+    line(L,H-50,R,H-50,1.5,'#2f7d4f');txt(`${OFFICE.name}（${OFFICE.corp}）　TEL ${OFFICE.tel}　FAX ${OFFICE.fax}`,W/2,H-34,9,{align:'center',color:'#555'});
+    const blob2=await new Promise(r=>c.toBlob(r,'image/jpeg',.9));const jpg2=new Uint8Array(await blob2.arrayBuffer());const page2=out.addPage([W,H]);const im2=await out.embedJpg(jpg2);page2.drawImage(im2,{x:0,y:0,width:W,height:H});
+  }
   if(bytes&&bytes.length){const src=await PDFDocument.load(bytes);const pages=await out.copyPages(src,src.getPageIndices());pages.forEach(p=>out.addPage(p));}
   return out.save();
 }
@@ -1479,12 +1520,12 @@ async function sendLogDialog(){
 }
 async function sendDialog(pre){
   const noDoc=!state.pages.length||!!state.isSample; // サンプルが開いているだけなら「書類なし」扱い
-  if(noDoc&&!(pre&&pre.kind==='担当者会議')){await dialog({title:'先に書類を開いてください',body:'<p>送る書類（PDF）を開いてから「外部へ送信」を押してください。催促のときは、前に送った書類を開いてから「送信の記録」の「催促」を押します。</p><p class="muted">担当者会議の案内だけを送るなら、書類なしで「📅 担当者会議」を押せます（鏡文＝案内状だけが送られます）。</p>',cancel:null});return;}
+  if(noDoc&&!(pre&&(pre.kind==='担当者会議'||pre.shokai))){await dialog({title:'先に書類を開いてください',body:'<p>送る書類（PDF）を開いてから「外部へ送信」を押してください。催促のときは、前に送った書類を開いてから「送信の記録」の「催促」を押します。</p><p class="muted">担当者会議の案内だけを送るなら、書類なしで「📅 担当者会議」を押せます（鏡文＝案内状だけが送られます）。</p>',cancel:null});return;}
   document.activeElement&&document.activeElement.blur();
   if(!driveReady()){await dialog({title:'送信できません',body:'<p>Googleログインの部品が読み込めていません（ネット未接続の可能性）。</p>',cancel:null});return;}
   const last=(()=>{try{return JSON.parse(localStorage.getItem(SEND_KEY)||'{}');}catch(e){return {};}})();
   const snips=loadSnips();
-  const fname=(noDoc&&pre&&pre.kind==='担当者会議')?'サービス担当者会議のご案内.pdf':(state.renamed?state.docName:baseName()+'.pdf').replace(/\.pdf$/i,'')+'.pdf';
+  const fname=(noDoc&&pre&&pre.kind==='担当者会議')?'サービス担当者会議のご案内.pdf':(noDoc&&pre&&pre.shokai)?'照会状.pdf':(state.renamed?state.docName:baseName()+'.pdf').replace(/\.pdf$/i,'')+'.pdf';
   const esc=t=>String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
   // 画面：送り方（2つの小さなボタン）→ 宛先（1つの欄で探して選ぶ）→ 件名・本文 → 細かい設定は折りたたみ
   const body=`
@@ -1507,6 +1548,14 @@ async function sendDialog(pre){
       <span>議題</span><input type="text" id="skMeetAgenda" value="${esc(localStorage.getItem('woodcare-pdf-meetagenda')||'居宅サービス計画の更新について／各サービスの状況共有')}">
       <span>返事の期限</span><span><input type="date" id="skMeetDue"> <span class="muted">（初期値は開催日の前日）</span></span>
       <span>差出人</span><span><input type="text" id="skMeetFrom" value="${esc(localStorage.getItem(USER_KEY)||'')}" placeholder="担当介護支援専門員の名前" style="width:200px"> <label style="margin-left:12px"><input type="checkbox" id="skCover" checked> 鏡文（案内状）を1枚目に付ける</label></span>
+    </div>
+    <div id="skShokai" hidden style="margin:4px 0 8px;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:8px 10px">
+      <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><label style="font-weight:600"><input type="checkbox" id="skShCover"> 📝 照会状を作って1枚目に付ける</label><span class="muted" style="font-size:11px">（宛先ごとに相手の名前が入った照会状になります。書類を開いていなくても照会状だけで送れます）</span></div>
+      <div id="skShBox" style="display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:start;margin-top:6px">
+        <span style="padding-top:4px">照会事項</span><span><div class="row" style="gap:6px;align-items:center;margin-bottom:4px"><input type="text" id="skShS" placeholder="🔍 定型文をサービスの種類で探す（例：デイ、ヘルパー、福祉用具、看護、主治医）" style="flex:1" autocomplete="off"><button type="button" id="skShBase" title="基本の4項目を入れ直す">基本の4項目</button></div><div id="skShList" style="max-height:170px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;font-size:13px"></div><textarea id="skShQ" rows="6" style="width:100%" placeholder="照会したいことを書きます（上のリストから選ぶと入ります）"></textarea></span>
+        <span>回答期限</span><span><input type="date" id="skShDue"> <span class="muted">（未返信のお知らせもこの日で行います）</span></span>
+        <span>差出人</span><span><input type="text" id="skShFrom" value="${esc(localStorage.getItem(USER_KEY)||'')}" placeholder="担当介護支援専門員の名前" style="width:200px"></span>
+      </div>
     </div>
     <label class="f">件名<input type="text" id="skSub" value="${esc(last.sub||fname.replace(/\.pdf$/i,''))}" style="width:100%"></label>
     <div class="row" style="gap:6px;align-items:center;margin-top:6px"><span>本文</span><select id="skSnip" style="flex:1;max-width:260px"><option value="">定型文を入れる…</option>${snips.map((x,i)=>`<option value="${i}">${esc(x.name||x.text.slice(0,20))}</option>`).join('')}</select></div>
@@ -1572,11 +1621,28 @@ async function sendDialog(pre){
     const syncDays=()=>{const v=$('#skMeetDue').value;if(!v)return;const n=Math.round((new Date(v+'T00:00:00')-today0())/86400e3);if(n>=1)$('#skDays').value=n;};
     const syncDue=()=>{const n=+$('#skDays').value;if(!(n>=1))return;const d=today0();d.setDate(d.getDate()+n);$('#skMeetDue').value=ymd(d);};
     $('#skMeetDue').onchange=syncDays;$('#skDays').onchange=()=>{if($('#skKind').value==='担当者会議')syncDue();};
-    const kindUI=()=>{const k=$('#skKind').value;$('#skMeet').hidden=k!=='担当者会議';$('#skDueWrap').hidden=k!=='担当者会議';if(k==='担当者会議')syncDays();if(k==='連絡'){$('#skWait').checked=false;}else{$('#skWait').checked=true;}
+    const shUI=()=>{const on=$('#skShCover').checked&&$('#skKind').value==='照会';$('#skShBox').style.display=on?'grid':'none';
+      if(on&&!$('#skShQ').value.trim()){$('#skShQ').value=SHOKAI_TPL.filter(x=>x.s==='共通').slice(0,4).map((x,i)=>`（${i+1}）${x.t}`).join('\n');}
+      if(on&&$('#skShList')&&!$('#skShList').innerHTML){setTimeout(()=>$('#skShS').dispatchEvent(new Event('input')),0);}
+      if(on){const u=$('#skUser').value.trim();const sv=$('#skSub').value.trim();if(!/照会/.test(sv)||/^照会状(（.*）)?$/.test(sv))$('#skSub').value=`照会状${u?'（'+u+' 様）':''}`;
+        if(!$('#skBody').value.trim()||/^お世話になっております。\n下記のとおりサービス担当者会議/.test($('#skBody').value))$('#skBody').value=`お世話になっております。\n${u?u+' 様について、':''}添付の照会状のとおり照会いたします。\nお手数ですが、回答期限までにご回答くださいますようお願いいたします。\n（回答は下のリンクから入力いただくか、照会状の回答欄にご記入のうえFAXでご返送ください）`;}};
+    const syncShDays=()=>{const v=$('#skShDue').value;if(!v)return;const d=Math.round((new Date(v+'T00:00:00')-new Date(new Date().toDateString()))/86400e3);$('#skDays').value=Math.max(1,d);$('#skWait').checked=true;};
+    const kindUI=()=>{const k=$('#skKind').value;$('#skMeet').hidden=k!=='担当者会議';$('#skShokai').hidden=k!=='照会';shUI();$('#skDueWrap').hidden=k!=='担当者会議';if(k==='担当者会議')syncDays();if(k==='連絡'){$('#skWait').checked=false;}else{$('#skWait').checked=true;}
       if(k==='担当者会議'){const u=$('#skUser').value.trim();if(!/担当者会議/.test($('#skSub').value))$('#skSub').value=`サービス担当者会議のご案内${u?'（'+u+' 様）':''}`;
         if(!$('#skBody').value.trim())$('#skBody').value=`お世話になっております。\n下記のとおりサービス担当者会議を開催いたします。ご出席の可否を、この返信にてお知らせください。\n\n日時：${$('#skMeetDate').value?$('#skMeetDate').value.replace(/-/g,'/')+'　　時　分〜':'　月　日（　）　時　分〜'}\n場所：\n議題：\n\nご都合がつかない場合は、ご意見をご記入のうえ返送をお願いいたします。`;}};
-    $('#skKind').onchange=kindUI;$('#skMeetDate').onchange=()=>{const u=$('#skUser').value.trim();if($('#skMeetDate').value&&!$('#skMeetDue').value){const d=new Date($('#skMeetDate').value+'T00:00:00');d.setDate(d.getDate()-1);$('#skMeetDue').value=ymd(d);syncDays();}if($('#skKind').value==='担当者会議'){$('#skBody').value=$('#skBody').value.replace(/日時：[^\n]*/,`日時：${$('#skMeetDate').value.replace(/-/g,'/')}　　時　分〜`);}};
-    if(pre){if(pre.subject)$('#skSub').value=pre.subject;if(pre.user){$('#skUser').value=pre.user;$('#skUserName').textContent=pre.user;}if(pre.kind){$('#skKind').value=pre.kind;kindUI();if(pre.kind==='担当者会議'&&pre.user)$('#skSub').value=`サービス担当者会議のご案内（${pre.user} 様）`;}
+    $('#skKind').onchange=kindUI;$('#skShCover').onchange=shUI;const numQ=arr=>arr.map((x,i)=>`（${i+1}）${x.replace(/^（\d+）/,'')}`).join('\n');const qLines=()=>$('#skShQ').value.split('\n').map(x=>x.trim()).filter(Boolean).map(x=>x.replace(/^（\d+）/,''));
+    const BASE=SHOKAI_TPL.filter(x=>x.s==='共通').slice(0,4).map(x=>x.t);
+    const addQ=t=>{const a=qLines();const i=a.indexOf(t);if(i>=0)a.splice(i,1);else a.push(t);$('#skShQ').value=numQ(a);shList();};
+    const shList=()=>{const q=$('#skShS').value.trim().replace(/\s+/g,'');const have=qLines();
+      const hit=SHOKAI_TPL.filter(x=>!q||(x.s+x.k+x.t).includes(q)||x.k.split(' ').some(k=>k&&(q.includes(k)||k.includes(q))));
+      const groups={};hit.forEach(x=>{(groups[x.s]=groups[x.s]||[]).push(x);});
+      $('#skShList').innerHTML=Object.entries(groups).map(([g,xs])=>`<div style="padding:3px 8px;background:rgba(47,125,79,.10);font-weight:600;font-size:12px">${esc(g)}</div>`+xs.map(x=>{const on=have.includes(x.t);return `<label style="display:flex;gap:6px;padding:3px 8px;border-bottom:1px solid var(--line);cursor:pointer;align-items:flex-start"><input type="checkbox" data-t="${esc(x.t)}" ${on?'checked':''} style="margin-top:3px">${esc(x.t)}</label>`;}).join('')).join('')||'<div class="muted" style="padding:6px 8px">見つかりません。サービスの種類（デイ・ヘルパー・福祉用具・看護・リハ・主治医・薬・歯科・栄養）で探してください</div>';
+      $$('#skShList input[data-t]').forEach(cb=>cb.onchange=()=>addQ(cb.dataset.t));};
+    $('#skShS').oninput=shList;$('#skShQ').oninput=()=>{clearTimeout(shList.t);shList.t=setTimeout(shList,300);};
+    $('#skShBase').onclick=()=>{const a=qLines().filter(x=>!BASE.includes(x));$('#skShQ').value=numQ([...BASE,...a]);shList();};
+    // 送り先のサービス種類で定型文を絞る（例：デイサービスを選ぶと「デイ」の定型文が上に出る）$('#skShDue').onchange=syncShDays;
+    {const d=new Date();d.setDate(d.getDate()+7);$('#skShDue').value=ymd(d);}$('#skMeetDate').onchange=()=>{const u=$('#skUser').value.trim();if($('#skMeetDate').value&&!$('#skMeetDue').value){const d=new Date($('#skMeetDate').value+'T00:00:00');d.setDate(d.getDate()-1);$('#skMeetDue').value=ymd(d);syncDays();}if($('#skKind').value==='担当者会議'){$('#skBody').value=$('#skBody').value.replace(/日時：[^\n]*/,`日時：${$('#skMeetDate').value.replace(/-/g,'/')}　　時　分〜`);}};
+    if(pre){if(pre.subject)$('#skSub').value=pre.subject;if(pre.user){$('#skUser').value=pre.user;$('#skUserName').textContent=pre.user;}if(pre.shokai||(noDoc&&pre.kind==='照会'))$('#skShCover').checked=true;if(pre.kind){$('#skKind').value=pre.kind;kindUI();if(pre.kind==='担当者会議'&&pre.user)$('#skSub').value=`サービス担当者会議のご案内（${pre.user} 様）`;}
       if(pre.mi){const m=pre.mi;if(m.date)$('#skMeetDate').value=m.date;if(m.start)$('#skMeetStart').value=m.start;if(m.end)$('#skMeetEnd').value=m.end;if(m.place)$('#skMeetPlace').value=m.place;if(m.agenda)$('#skMeetAgenda').value=m.agenda;if(m.date)$('#skMeetDate').dispatchEvent(new Event('change'));}
       renderSel();render();}
     setTimeout(()=>$('#skQ').focus(),50);
@@ -1585,7 +1651,7 @@ async function sendDialog(pre){
   if(!sel.length){const em=$('#skTo').value.trim(),num=$('#skFnum').value.trim(),nm=$('#skMname').value.trim()||'直接入力';
     if(/@/.test(em))sel.push({label:nm,kind:'mail',to:em});else if(faxAddr(num))sel.push({label:nm,kind:'fax',to:num});else{msg('送り先を1件以上選んでください');return;}}
   const targets=sel.map(c=>({...c,addr:c.kind==='mail'?c.to:faxAddr(c.to)})).filter(c=>c.addr);
-  const subject=$('#skSub').value.trim()||'書類送付';let bodyTxt=$('#skBody').value;const fn=($('#skFn').value||fname).replace(/\.pdf$/i,'')+'.pdf';
+  let subject=$('#skSub').value.trim()||'書類送付';let bodyTxt=$('#skBody').value;const fn=($('#skFn').value||fname).replace(/\.pdf$/i,'')+'.pdf';
   const logOpt={wait:$('#skWait')&&$('#skWait').checked,days:Math.max(1,+($('#skDays')&&$('#skDays').value)||14),user:$('#skUser').value.trim(),sid:Date.now().toString(36),kind:$('#skKind')?$('#skKind').value:'照会',meet:$('#skMeetDate')?$('#skMeetDate').value:''};
   if(logOpt.kind==='担当者会議'){logOpt.mi={date:$('#skMeetDate').value,start:$('#skMeetStart').value,end:$('#skMeetEnd').value,place:$('#skMeetPlace').value.trim(),agenda:$('#skMeetAgenda').value.trim(),due:$('#skMeetDue').value,from:$('#skMeetFrom').value.trim(),cover:$('#skCover').checked,user:logOpt.user};
     { const a=userAddr(logOpt.user);logOpt.mi.addr=a;logOpt.mi.map=a?mapsUrl(a):'';
@@ -1593,10 +1659,14 @@ async function sendDialog(pre){
       if(logOpt.mi.start)b=b.replace(/　　時　分〜/,'　'+logOpt.mi.start.replace(':','：')+'〜'+(logOpt.mi.end||'').replace(':','：'));$('#skBody').value=b;bodyTxt=b; }
     try{localStorage.setItem('woodcare-pdf-meetplace',logOpt.mi.place);localStorage.setItem('woodcare-pdf-meetagenda',logOpt.mi.agenda);}catch(e){}
     if(logOpt.mi.due)logOpt.dueDate=new Date(logOpt.mi.due+'T00:00:00');else if(logOpt.meet){const md=new Date(logOpt.meet+'T00:00:00');logOpt.dueDate=new Date(md.getTime()-86400e3);}}
+  if(logOpt.kind==='照会'&&$('#skShCover').checked&&logOpt.user&&/^照会状$/.test(subject)){subject=`照会状（${logOpt.user} 様）`;}
+  if(logOpt.kind==='照会'&&$('#skShCover').checked){const q=$('#skShQ').value.trim();if(!q){await dialog({title:'照会事項が空です',body:'<p>照会状の「照会事項」を書いてから、もう一度「外部へ送信」を押してください。</p>',cancel:null});return;}
+    logOpt.mi={type:'shokai',user:logOpt.user,q,due:$('#skShDue').value,from:$('#skShFrom').value.trim(),cover:true};if(logOpt.mi.due)logOpt.dueDate=new Date(logOpt.mi.due+'T00:00:00');
+    try{if(logOpt.mi.from)localStorage.setItem(USER_KEY,logOpt.mi.from);}catch(e){}}
   try{localStorage.setItem(SEND_KEY,JSON.stringify({sub:subject,body:bodyTxt}));}catch(e){}
   busy(true,'PDFを作成中…');
   try{const bytes=!noDoc?await buildPdf(state.pages.map((_,i)=>i)):null;busy(false);
-    if(noDoc&&!(logOpt.mi&&logOpt.mi.cover)){await dialog({title:'送るものがありません',body:'<p>書類を開いていないので、「鏡文（案内状）を1枚目に付ける」にチェックを入れてください。</p>',cancel:null});return;}
+    if(noDoc&&!(logOpt.mi&&logOpt.mi.cover)){await dialog({title:'送るものがありません',body:'<p>書類を開いていないので、「鏡文（案内状）を1枚目に付ける」または「照会状を作って1枚目に付ける」にチェックを入れてください。</p>',cancel:null});return;}
     const list=targets.map(c=>`<li>${c.kind==='fax'?'📠 FAX':'✉ メール'}　${esc(c.label)}　<span class="muted">${esc(c.to)}${c.kind==='fax'?'（'+esc(c.addr)+'）':''}</span></li>`).join('');
     const pvBytes=(logOpt.mi&&logOpt.mi.cover)?await addCoverPage(bytes,{...logOpt.mi,to:targets[0].label}):bytes;const pvLen=pvBytes?pvBytes.length:0;
     const ok2=await dialog({title:`この内容で送信します（${targets.length}件）`,wide:true,ok:targets.length>1?`${targets.length}件を送信する`:'送信する',cancel:'戻る',body:`${await previewHtml(pvBytes)}${logOpt.mi&&logOpt.mi.cover?'<p class="muted" style="font-size:11px">1枚目の鏡文は宛先ごとに事業所名を変えて付けます（プレビューは1件目）。</p>':''}<div style="font-size:12px"><div class="muted">送り先（1件ずつ別のメール／FAXとして送ります。この「送信」を押すとGmailの画面を開かずにそのまま送られます）</div><ul style="margin:4px 0 8px 18px;padding:0">${list}</ul><div style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px"><span class="muted">件名</span><span>${esc(subject)}</span><span class="muted">添付</span><span>${esc(fn)}　${(pvLen/1024).toFixed(0)} KB・${(noDoc?0:state.pages.length)+(logOpt.mi&&logOpt.mi.cover?1:0)}ページ</span></div></div>`});
@@ -1904,8 +1974,8 @@ function addBlank(){pushHistory();const ref=state.pages[state.cur];const w=ref?r
 $('#fileIn').onchange=()=>{openFiles(Array.from($('#fileIn').files),$('#fileIn').dataset.append==='1');$('#fileIn').value='';};
 const pick=append=>{$('#fileIn').dataset.append=append?'1':'0';$('#fileIn').click();};
 $('#btnOpen').onclick=()=>pick(false);$('#btnOpen2').onclick=()=>pick(false);$('#btnAdd').onclick=()=>pick(true);
-$('#btnSample').onclick=makeSample;$('#btnWSched').onclick=schedListDialog;$('#btnWMeet').onclick=()=>sendDialog({kind:'担当者会議'});$('#btnWLog').onclick=sendLogDialog;$('#btnBlank').onclick=addBlank;
-$('#btnSave').onclick=saveAll;$('#btnSend').onclick=()=>sendDialog();$('#btnSendLog').onclick=sendLogDialog;$('#btnMeeting').onclick=()=>sendDialog({kind:'担当者会議'});$('#btnSched').onclick=schedListDialog;$('#btnSaveSel').onclick=openOrganize;
+$('#btnSample').onclick=makeSample;$('#btnWSched').onclick=schedListDialog;$('#btnWMeet').onclick=()=>sendDialog({kind:'担当者会議'});$('#btnWShokai').onclick=()=>sendDialog({kind:'照会',shokai:true});$('#btnWLog').onclick=sendLogDialog;$('#btnBlank').onclick=addBlank;
+$('#btnSave').onclick=saveAll;$('#btnSend').onclick=()=>sendDialog();$('#btnSendLog').onclick=sendLogDialog;$('#btnMeeting').onclick=()=>sendDialog({kind:'担当者会議'});$('#btnSched').onclick=schedListDialog;$('#btnShokai').onclick=()=>sendDialog({kind:'照会',shokai:true});$('#btnSaveSel').onclick=openOrganize;
 $('#btnUndo').onclick=undo;$('#btnUndo').disabled=true;
 // ---------- 文字認識（OCR）：Tesseract をブラウザ内で動かす。画像は外に送らない ----------
 let ocrWorker=null;
@@ -2030,10 +2100,10 @@ function wcChime(){try{const AC=window.AudioContext||window.webkitAudioContext;i
 // サイドパネル等から「?view=sendlog」「?view=send」「?view=meeting」で開かれたら、その画面を自動で出す
 (function(){const v=new URLSearchParams(location.search).get('view');if(!v)return;
   let mi=null;try{const q=new URLSearchParams(location.search).get('mi');if(q)mi=JSON.parse(q);}catch(e){}
-  const run=()=>{if(v==='sendlog')sendLogDialog();else if(v==='sched')schedListDialog();else if(v==='schednew')schedNewDialog(mi?{user:mi.user||''}:null);else if(v==='meeting')sendDialog({kind:'担当者会議',...(mi?{mi,user:mi.user||''}:{})});else if(v==='send')sendDialog();};
+  const run=()=>{if(v==='sendlog')sendLogDialog();else if(v==='shokai')sendDialog({kind:'照会',shokai:true,...(mi&&mi.user?{user:mi.user}:{})});else if(v==='sched')schedListDialog();else if(v==='schednew')schedNewDialog(mi?{user:mi.user||''}:null);else if(v==='meeting')sendDialog({kind:'担当者会議',...(mi?{mi,user:mi.user||''}:{})});else if(v==='send')sendDialog();};
   // ログイン済みならそのまま開く。未ログインならボタンを1回押してもらってから開く（自動で開くとログイン画面がポップアップブロックされるため）
   const tokOk=()=>{try{loadTok();}catch(e){}return !!(drive.token&&Date.now()<(drive.exp||0)-60000);};
-  const go2=async()=>{if(tokOk()){run();return;}const names={sched:'🗓 日程調整',meeting:'📅 担当者会議の案内',sendlog:'📋 送信の記録',send:'外部へ送信',schednew:'🗓 日程調整'};const ok=await dialog({title:(names[v]||'画面')+'を開きます',ok:'Googleにログインして開く',body:'<p>最初にGoogleへのログイン（仕事用アカウント）が必要です。下のボタンを押してください。</p><p class="muted" style="font-size:12px">ログイン画面が出たら、仕事用アカウント（@woodcare7.com）を選んでください。</p>'});if(ok)run();};
+  const go2=async()=>{if(tokOk()){run();return;}const names={shokai:'📝 照会状',sched:'🗓 日程調整',meeting:'📅 担当者会議の案内',sendlog:'📋 送信の記録',send:'外部へ送信',schednew:'🗓 日程調整'};const ok=await dialog({title:(names[v]||'画面')+'を開きます',ok:'Googleにログインして開く',body:'<p>最初にGoogleへのログイン（仕事用アカウント）が必要です。下のボタンを押してください。</p><p class="muted" style="font-size:12px">ログイン画面が出たら、仕事用アカウント（@woodcare7.com）を選んでください。</p>'});if(ok)run();};
   if(ds&&ds.ids&&ds.ids.length){let n=0;const t=setInterval(()=>{if((state.pages.length&&!state.isSample)||++n>100){clearInterval(t);run();}},300);}else setTimeout(go2,800);})();
 // ---------- PCローカル：オフライン対応・PDFのダブルクリックで開く ----------
 if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{});}
