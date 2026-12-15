@@ -132,6 +132,7 @@ span#docname:empty{display:none}
 @media (max-width:700px){.wc-actions button{font-size:15px;padding:10px 14px}}
 #emptyMsg,#empty .wc-note{opacity:0;animation:wcFade .8s ease 2.1s forwards}
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .wc-title span{background:linear-gradient(135deg,#d9b48a 0%,#f0d6b8 45%,#7fd49f 100%);-webkit-background-clip:text;background-clip:text} :root:not([data-theme="light"]) .wc-title span.wc-pdf{background:linear-gradient(135deg,#6fd09a,#b8f0cf);-webkit-background-clip:text;background-clip:text} }
+.wc-sound{position:absolute;top:0;right:-56px;border:none;background:transparent;font-size:18px;opacity:.45;cursor:pointer;padding:4px}.wc-sound:hover{opacity:.9}
 @keyframes wcUp{to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes wcFade{to{opacity:1}}
 @keyframes wcGlow{from{opacity:.6;transform:translateX(-50%) scale(.95)}to{opacity:1;transform:translateX(-50%) scale(1.08)}}
@@ -296,6 +297,7 @@ span#docname:empty{display:none}
         <h1 class="wc-title" aria-label="ウッドケアPDF"><span>ウ</span><span>ッ</span><span>ド</span><span>ケ</span><span>ア</span><span class="wc-pdf">PDF</span></h1>
         <div class="wc-sub">ウッドケア IT・DX推進部</div>
         <div class="wc-tag">紙の仕事を、ブラウザひとつで。</div>
+        <button id="wcSound" class="wc-sound" title="起動音のオン／オフ">🔔</button>
       </div>
       <h2 id="emptyMsg">PDFを開くか、ここにドロップしてください</h2>
       <div class="row wc-actions" style="justify-content:center;flex-wrap:wrap;gap:8px"><button id="btnOpen2" class="primary">📂 PDFを開く</button><button id="btnWSched">🗓 日程調整</button><button id="btnWMeet">📅 担当者会議の案内</button><button id="btnWLog">📋 送信の記録</button><button id="btnSample" class="muted">サンプルで試す</button></div>
@@ -2005,6 +2007,72 @@ if(ds&&ds.ids&&ds.ids.length){
 }else{
   // 起動時はサンプルを開かず、ロゴと名前の歓迎画面を出す（サンプルは「サンプルで試す」から）
 }
+// 起動音：ロゴが浮かび上がるときに小さくキラキラ鳴らす（音声ファイルは使わずその場で合成）
+const SND_KEY='woodcare-pdf-sound';
+function wcChime(){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;const ac=wcChime.ac||(wcChime.ac=new AC());if(ac.state==='suspended')ac.resume();if(ac.state!=='running')return false;
+  const t0=ac.currentTime+0.02,out=ac.createGain();out.gain.value=0.16;out.connect(ac.destination);
+  const notes=[1046.5,1318.5,1568,2093,2637];/* ド・ミ・ソ・ド・ミ（高い音で鈴のように） */
+  notes.forEach((f,i)=>{const t=t0+i*0.075;[1,2.01,3.0].forEach((h,j)=>{const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=f*h;const a=[1,0.25,0.08][j];g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(a,t+0.008);g.gain.exponentialRampToValueAtTime(0.0008,t+0.9-i*0.06);o.connect(g);g.connect(out);o.start(t);o.stop(t+1);});});
+  // 最後にきらめき（細かい高音を少し散らす）
+  for(let k=0;k<6;k++){const t=t0+0.38+k*0.045,o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.value=3000+Math.random()*2200;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.12,t+0.005);g.gain.exponentialRampToValueAtTime(0.0005,t+0.22);o.connect(g);g.connect(out);o.start(t);o.stop(t+0.25);}
+  return true;}catch(e){return false;}}
+(function(){const btn=$('#wcSound');const on=()=>{try{return localStorage.getItem(SND_KEY)!=='off';}catch(e){return true;}};const show=()=>{if(btn){btn.textContent=on()?'🔔':'🔕';btn.title=on()?'起動音：オン（押すとオフ）':'起動音：オフ（押すとオン）';}};show();
+  if(btn)btn.onclick=()=>{try{localStorage.setItem(SND_KEY,on()?'off':'on');}catch(e){}show();if(on())wcChime();};
+  // ロゴが上がりきる少し前（約0.4秒後）に鳴らす。ブラウザが「まだ操作されていない」として音を止めた場合は、最初のクリックで一度だけ鳴らす
+  if(!on()||$('#empty').offsetParent===null)return;
+  setTimeout(()=>{if(wcChime())return;const once=()=>{document.removeEventListener('pointerdown',once,true);if(on()&&$('#empty')&&$('#empty').offsetParent!==null&&performance.now()<20000)setTimeout(wcChime,30);};document.addEventListener('pointerdown',once,true);},420);})();
+// ---------- 🎤 声で操作（Chromeの音声認識。話した声はGoogleのサーバーで文字になる） ----------
+(function(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  const fab=document.createElement('button');fab.id='vFab';fab.type='button';fab.title='🎤 声で操作（押してから話してください）';fab.innerHTML='🎤';
+  const tip=document.createElement('div');tip.id='vTip';tip.hidden=true;
+  document.body.appendChild(fab);document.body.appendChild(tip);
+  const st=document.createElement('style');st.textContent=`#vFab{position:fixed;right:18px;bottom:46px;z-index:70;width:56px;height:56px;border-radius:50%;border:none;background:#2f7d4f;color:#fff;font-size:26px;box-shadow:0 6px 18px rgba(0,0,0,.3);cursor:pointer;padding:0;line-height:56px}#vFab:hover{transform:scale(1.06)}#vFab.on{background:#c8321e;animation:vPulse 1s ease-in-out infinite}@keyframes vPulse{0%,100%{box-shadow:0 0 0 0 rgba(200,50,30,.5)}50%{box-shadow:0 0 0 14px rgba(200,50,30,0)}}
+#vTip{position:fixed;right:84px;bottom:52px;z-index:70;max-width:min(460px,70vw);background:var(--ink,#2b3a55);color:#fff;padding:10px 14px;border-radius:12px;font-size:15px;line-height:1.5;box-shadow:0 6px 18px rgba(0,0,0,.3)}#vTip small{display:block;opacity:.75;font-size:12px;margin-top:4px}`;document.head.appendChild(st);
+  let target=null,rec=null,busyV=false,hideT=null;
+  const say=(t,sub,ms)=>{tip.hidden=false;tip.innerHTML=String(t).replace(/</g,'&lt;')+(sub?'<small>'+String(sub).replace(/</g,'&lt;')+'</small>':'');clearTimeout(hideT);if(ms)hideT=setTimeout(()=>tip.hidden=true,ms);};
+  // ボタンを押してもカーソルが入力欄から離れないようにする（話した言葉をその欄に入れるため）
+  fab.addEventListener('mousedown',e=>{e.preventDefault();const a=document.activeElement;target=(a&&(a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&/^(text|search|email|tel|)$/.test(a.type||''))))?a:null;});
+  const zen2han=t=>String(t).replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
+  const insert=(el,text)=>{const s=el.selectionStart??el.value.length,e=el.selectionEnd??el.value.length;el.value=el.value.slice(0,s)+text+el.value.slice(e);const p=s+text.length;try{el.setSelectionRange(p,p);}catch(x){}el.dispatchEvent(new Event('input',{bubbles:true}));el.focus();};
+  // 利用者名を言葉の中から探す（「花城さん」「花城清福さん」どちらでも）
+  const findUser=async text=>{let rel=lastRel;if(!rel){try{rel=lastRel=await loadRelations(false);}catch(e){return '';}}
+    const t=normName(text).replace(/(さん|様|さま)/g,'');const all=Object.values(rel.by||{});
+    let hit=all.filter(u=>t.includes(normName(u.name)));if(hit.length)return hit.sort((a,b)=>b.name.length-a.name.length)[0].name;
+    const sur=all.map(u=>({u,s:String(u.name).split(/[\s　]/)[0]})).filter(x=>x.s.length>=2&&t.includes(normName(x.s)));const mine=sur.filter(x=>userIsMine(x.u));const pool=mine.length?mine:sur;
+    return pool.length===1?pool[0].u.name:'';};
+  // 「12月22日の14時半」→ 日付・時刻
+  const parseWhen=text=>{const t=zen2han(text);const d=t.match(/(\d{1,2})月(\d{1,2})日/);const h=t.match(/(\d{1,2})時(半|(\d{1,2})分)?/);if(!d)return null;const now=new Date();let y=now.getFullYear();const mo=+d[1];if(mo<now.getMonth()+1-1)y++;
+    const date=`${y}-${String(mo).padStart(2,'0')}-${String(+d[2]).padStart(2,'0')}`;let time='';if(h){let hh=+h[1];if(/午後/.test(t)&&hh<12)hh+=12;const mm=h[2]==='半'?30:(+h[3]||0);time=`${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;}return {date,time};};
+  const modalOpen=()=>!$('#modal').hidden;
+  const act=async raw=>{const text=zen2han(raw.trim());
+    const short=text.replace(/[\s、。]/g,'').length<=22; // 短い言葉は「命令」、長い言葉は「入力」として扱う
+    const typeIn=()=>{if(target&&document.body.contains(target)){insert(target,text);say('✍ 入力しました',text,3500);return true;}return false;};
+    if(!short&&typeIn())return;
+    // 2) 日程調整の作成画面が開いていて日時を言ったら、空いている候補日の欄に入れる
+    const w=parseWhen(text);
+    if(w&&$('.scD')){const ds=$$('.scD'),ss=$$('.scS');let i=ds.findIndex(x=>x.dataset.voiced!=='1');if(i<0)i=0;ds[i].value=w.date;ds[i].dataset.voiced='1';if(w.time){ss[i].value=w.time;ss[i].dispatchEvent(new Event('change'));}say(`🗓 候補${i+1}に入れました`,text,4000);return;}
+    if(w&&$('#skMeetDate')){$('#skMeetDate').value=w.date;$('#skMeetDate').dispatchEvent(new Event('change'));if(w.time){$('#skMeetStart').value=w.time;}say('📅 開催日時に入れました',text,4000);return;}
+    // 3) 画面を開く命令
+    const want=(re)=>re.test(text);
+    if(want(/日程|調整|都合/)){const u=await findUser(text);if(modalOpen())$('#mCancel').click();if(want(/作|新し|始め|つく/)||u){schedNewDialog(u?{user:u}:null);say(u?`🗓 ${u} 様の日程調整を作ります`:'🗓 日程調整を新しく作ります',text,4000);}else{schedListDialog();say('🗓 日程調整を開きます',text,3000);}return;}
+    if(want(/担当者会議|担会|案内/)){const u=await findUser(text);if(modalOpen())$('#mCancel').click();sendDialog({kind:'担当者会議',...(u?{user:u}:{})});say('📅 担当者会議の案内を開きます',u?u+' 様':text,3500);return;}
+    if(want(/記録|履歴|返事/)){if(modalOpen())$('#mCancel').click();sendLogDialog();say('📋 送信の記録を開きます',text,3000);return;}
+    if(want(/閉じ|キャンセル|やめ/)){if(modalOpen())$('#mCancel').click();say('閉じました','',2000);return;}
+    if(want(/保存/)&&!modalOpen()){$('#btnSave').click();say('💾 保存します',text,3000);return;}
+    if(typeIn())return;
+    say('🤔 聞き取れましたが、どの操作か分かりませんでした',`「${text}」　例：「日程調整」「花城さんの日程調整を作って」「12月22日の14時」「担当者会議の案内」「送信の記録」`,7000);};
+  fab.onclick=()=>{
+    if(!SR){say('このブラウザは音声操作に対応していません','Google Chrome でお使いください。文字の入力だけなら Windowsキー＋H でもできます',7000);return;}
+    if(busyV&&rec){rec.stop();return;}
+    rec=new SR();rec.lang='ja-JP';rec.interimResults=true;rec.maxAlternatives=1;let final='';
+    rec.onstart=()=>{busyV=true;fab.classList.add('on');say('🎤 どうぞ話してください',target?'入力欄に書き込みます':'例：「日程調整」「花城さんの日程調整を作って」「12月22日の14時」');};
+    rec.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)final+=r[0].transcript;else interim+=r[0].transcript;}say('🎤 '+(final+interim||'…'),'聞き取り中');};
+    rec.onerror=e=>{const m={'not-allowed':'マイクの使用が許可されていません。アドレスバー左の🔒からマイクを「許可」にしてください','no-speech':'声が聞こえませんでした。もう一度🎤を押して話してください','network':'ネットにつながっていないため聞き取れません','audio-capture':'マイクが見つかりません'}[e.error]||('聞き取れませんでした（'+e.error+'）');say('⚠ '+m,'',7000);};
+    rec.onend=()=>{busyV=false;fab.classList.remove('on');if(final)act(final);else if(!tip.hidden&&/どうぞ|聞き取り中/.test(tip.textContent))tip.hidden=true;target=null;};
+    try{rec.start();}catch(e){say('⚠ 音声操作を始められませんでした',String(e.message||e),5000);}
+  };
+})();
 // サイドパネル等から「?view=sendlog」「?view=send」「?view=meeting」で開かれたら、その画面を自動で出す
 (function(){const v=new URLSearchParams(location.search).get('view');if(!v)return;
   let mi=null;try{const q=new URLSearchParams(location.search).get('mi');if(q)mi=JSON.parse(q);}catch(e){}
