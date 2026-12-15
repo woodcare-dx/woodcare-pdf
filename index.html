@@ -1610,6 +1610,7 @@ async function sendDialog(pre){
       const rows=results.filter(r=>!r.err).map((r,i)=>[r.tid||(logOpt.sid+'-'+(i+1)),fmtDT(now),sender,user,r.label,(r.kind==='fax'||/@efaxsend\.com$/i.test(r.addr))?'FAX':'メール',r.kind==='fax'?r.to:r.addr,subject,fn,noDoc?0:state.pages.length,wait?'はい':'いいえ',wait?fmtD(due):'',wait?'待ち':'不要','','',r.id||'',logOpt.kind+(logOpt.kind==='担当者会議'&&logOpt.meet?' '+logOpt.meet.replace(/-/g,'/'):'')]);
       if(rows.length)await appendSendLog(rows);}catch(e){console.error(e);logErr=(e&&e.message)||String(e);}
     const okN=results.filter(r=>!r.err).length;
+    if(okN===results.length)bigToast(`✅ 送信しました（${okN}件）`);else bigToast(`⚠ ${okN}件送信・${results.length-okN}件失敗`,'',false);
     await dialog({title:okN===results.length?`送信しました（${okN}件）`:`送信しました（${okN}/${results.length}件・失敗あり）`,ok:'閉じる',cancel:null,wide:results.length>1,body:`<div style="display:flex;flex-direction:column;gap:6px">${results.map(r=>r.err?`<div>❌ ${esc(r.label)} <span class="muted">${esc(r.to)}</span>：${esc(r.err)}</div>`:`<div>✅ ${r.kind==='fax'?'📠 FAX':'✉ メール'}　${esc(r.label)} <span class="muted">${esc(r.to)}</span></div>`).join('')}</div><p class="muted" style="margin-top:8px">控えはGmailの「送信済み」に残ります。${logErr?'<br>⚠ 送信ログに記録できませんでした（'+esc(logErr)+'）':'送信ログにも記録しました。'}${results.some(r=>r.kind==='fax')?'FAXはeFaxが順に送信します。届かない場合はeFaxからのエラーメールが来ます。':''}</p>${results.some(r=>r.err)?'<p class="muted">失敗した分は、宛先を確認してもう一度お試しください。</p>':''}`});
   }catch(e){console.error(e);busy(false);await dialog({title:'送信できませんでした',body:`<p>${esc((e&&e.message)||e)}</p><p class="muted">初回は「Gmailでメールを送信」の許可画面が出ます。許可しなかった場合はもう一度お試しください。</p>`,cancel:null});}
   busy(false);
@@ -1618,6 +1619,8 @@ async function sendDialog(pre){
 // 表：送信ログと同じスプレッドシートの「日程調整」シート（回答ページ＝照会追跡のウェブアプリが読み書き）
 const SCHED_SHEET='日程調整';
 const SCHED_HEAD=['調整ID','作成日時','作成者','利用者','候補1','候補2','候補3','場所メモ','状態','確定日時','回答','宛先'];
+// 送信完了などを画面中央に大きく知らせる（3.5秒で消える）
+function bigToast(text,sub,ok=true){const d=document.createElement('div');d.style.cssText='position:fixed;left:50%;top:38%;transform:translate(-50%,-50%) scale(.9);z-index:99999;background:'+(ok?'#2f7d4f':'#b5473c')+';color:#fff;padding:22px 34px;border-radius:18px;box-shadow:0 12px 40px rgba(0,0,0,.35);font-size:24px;font-weight:700;text-align:center;opacity:0;transition:all .25s ease;pointer-events:none;max-width:90vw';d.innerHTML=String(text).replace(/</g,'&lt;')+(sub?'<div style="font-size:15px;font-weight:500;margin-top:6px;opacity:.95">'+String(sub).replace(/</g,'&lt;')+'</div>':'');document.body.appendChild(d);requestAnimationFrame(()=>{d.style.opacity='1';d.style.transform='translate(-50%,-50%) scale(1)';});setTimeout(()=>{d.style.opacity='0';setTimeout(()=>d.remove(),300);},3500);}
 const schedToken=id=>answerToken('s'+id);
 const schedUrl=(id,t,r,fam)=>fam?`${ANSWER_URL}?s=${encodeURIComponent(id)}&t=${t}&f=1`:`${ANSWER_URL}?s=${encodeURIComponent(id)}&t=${t}&r=${encodeURIComponent(r)}`;
 const candLabel=(d,s,e)=>{if(!d)return '';const dt=new Date(d+'T00:00:00');return `${d.replace(/-/g,'/')}（${youbi(dt)}）${s||''}〜${e||''}`;};
@@ -1666,7 +1669,8 @@ async function schedSendMails(x){
   const subject=`サービス担当者会議 日程のご都合伺い（${x.user} 様）`;let n=0;
   for(const c of targets){busy(true,`送信中…（${n+1}/${targets.length}）`);try{const d=await sendMail(buildTextMime({to:c.to,subject,body:schedMailBody(x,t,c.label)}));if(d&&d.id){c.sent=fmtDT(new Date());n++;}}catch(e){console.error(e);}}
   busy(false);try{await setSchedCells(x.row,{L:JSON.stringify(x.to)});}catch(e){console.warn(e);}
-  msg(`${n}件に送りました${n<targets.length?'（失敗 '+(targets.length-n)+'件）':''}`);return x;
+  msg(`${n}件に送りました${n<targets.length?'（失敗 '+(targets.length-n)+'件）':''}`);
+  if(n===targets.length)bigToast(`✅ 送信しました（${n}件）`,targets.map(c=>c.label).join('、'));else bigToast(`⚠ ${n}件送信・${targets.length-n}件失敗`,'失敗した相手はもう一度送ってください',false);return x;
 }
 async function copyText(s){try{await navigator.clipboard.writeText(s);return true;}catch(e){const ta=document.createElement('textarea');ta.value=s;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(e2){}ta.remove();return true;}}
 // 作成画面
@@ -1727,7 +1731,7 @@ async function schedShareDialog(x){
     <div class="f" style="margin-top:10px">🏢 事業所へ　${mails.length?`<button type="button" id="scMail">✉ メールで送る（${mails.filter(c=>!c.sent).length}件）</button> <span class="muted" style="font-size:11px">${mails.map(c=>esc(c.label)+(c.sent?'（送信済）':'')).join('、')}</span>`:'<span class="muted">メールで送る事業所はありません（FAXのみの事業所は電話でご確認ください）</span>'}</div>
     <p class="muted" style="font-size:11px;margin-top:10px">返事が来るとチャット（またはメール）で知らせます。集まった○△×は「🗓 日程調整」の一覧で見られ、そこで日時を確定 → カレンダー登録 → 案内の送信へ進めます。</p>`;
   await dialog({title:'日程調整をつくりました',wide:true,ok:'閉じる',cancel:null,body,onOpen:()=>{
-    const cp=$('#scCopy');if(cp)cp.onclick=async()=>{await copyText($('#scFamTxt').value);msg('コピーしました。LINEに貼り付けて送ってください');cp.textContent='✅ コピーしました';};
+    const cp=$('#scCopy');if(cp)cp.onclick=async()=>{await copyText($('#scFamTxt').value);msg('コピーしました。LINEに貼り付けて送ってください');cp.textContent='✅ コピーしました';bigToast('📋 コピーしました','LINEに貼り付けて送ってください');};
     const cu=$('#scCopyUrl');if(cu)cu.onclick=async()=>{await copyText(schedUrl(x.id,t,'家族',true));msg('リンクをコピーしました');cu.textContent='✅ コピーしました';};
     const sm=$('#scMail');if(sm)sm.onclick=async()=>{sm.disabled=true;await schedSendMails(x);sm.textContent=`✉ 送信済（${x.to.filter(c=>c.sent).length}件）`;};}});
 }
@@ -1755,8 +1759,8 @@ async function schedNotifyDialog(x){
   const body2=`${targets.length?`<div class="f">🏢 事業所へメール（${targets.length}件）<ul style="margin:4px 0 8px 18px;padding:0;font-size:13px">${targets.map(c=>`<li>✉ ${esc(c.label)} <span class="muted">${esc(c.to)}</span></li>`).join('')}</ul><pre style="white-space:pre-wrap;font-size:12px;max-height:30vh;overflow:auto;background:rgba(128,128,128,.08);padding:8px;border-radius:8px">${esc(mailBody(targets[0].label))}</pre><button type="button" id="scNmail">✉ この内容で${targets.length}件に送る</button></div>`:'<div class="muted">メールで送る事業所はありません（FAXのみの事業所は電話でお知らせください）</div>'}
     ${fam?`<div class="f" style="margin-top:10px">👨‍👩‍👧 ご家族へ（LINEに貼り付ける文章）<textarea id="scNfam" rows="6" style="width:100%;font-size:12px">${esc(famTxt)}</textarea><button type="button" id="scNcopy" style="margin-top:4px">📋 この文章をコピー</button></div>`:''}`;
   await dialog({title:kind==='変更'?'変更を知らせる':'中止を知らせる',wide:true,ok:'閉じる',cancel:null,body:body2,onOpen:()=>{
-    const b=$('#scNmail');if(b)b.onclick=async()=>{b.disabled=true;for(let i=0;i<targets.length;i++){const c=targets[i];busy(true,`送信中…（${i+1}/${targets.length}）`);try{const d=await sendMail(buildTextMime({to:c.to,subject,body:mailBody(c.label)}));if(d&&d.id)sent++;}catch(e){console.error(e);}}busy(false);b.textContent=`✅ ${sent}件に送りました`;msg(`${sent}件に送りました`);};
-    const c=$('#scNcopy');if(c)c.onclick=async()=>{await copyText($('#scNfam').value);c.textContent='✅ コピーしました';msg('コピーしました。LINEに貼り付けて送ってください');};}});
+    const b=$('#scNmail');if(b)b.onclick=async()=>{b.disabled=true;for(let i=0;i<targets.length;i++){const c=targets[i];busy(true,`送信中…（${i+1}/${targets.length}）`);try{const d=await sendMail(buildTextMime({to:c.to,subject,body:mailBody(c.label)}));if(d&&d.id)sent++;}catch(e){console.error(e);}}busy(false);b.textContent=`✅ ${sent}件に送りました`;msg(`${sent}件に送りました`);if(sent===targets.length)bigToast(`✅ 送信しました（${sent}件）`,`${kind}のお知らせ`);else bigToast(`⚠ ${sent}件送信・${targets.length-sent}件失敗`,'',false);};
+    const c=$('#scNcopy');if(c)c.onclick=async()=>{await copyText($('#scNfam').value);c.textContent='✅ コピーしました';msg('コピーしました。LINEに貼り付けて送ってください');bigToast('📋 コピーしました','LINEに貼り付けて送ってください');};}});
 }
 // 一覧（○△×の表・確定・カレンダー・案内へ）
 async function schedListDialog(){
