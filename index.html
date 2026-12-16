@@ -85,6 +85,21 @@ span#docname:empty{display:none}
 :root[data-theme="dark"]{--cat-w:#7db4f2;--cat-w-bg:rgba(125,180,242,.10);--cat-m:#f2b06a;--cat-m-bg:rgba(242,176,106,.10);--cat-e:#f28b80;--cat-e-bg:rgba(242,139,128,.10)}
 #toolbar .grp.cat{border-radius:8px;padding:2px 4px 2px 4px;gap:1px;border-right:none;margin-right:4px;border-top:3px solid var(--cc)}
 #toolbar .tbbreak{flex-basis:100%;height:0}
+/* 2段目：ページ＝緑、表示＝灰 */
+:root{--cat-p:#2f7d4f;--cat-p-bg:rgba(47,125,79,.08);--cat-v:#5f6b7a;--cat-v-bg:rgba(95,107,122,.07)}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){--cat-p:#7fd49f;--cat-p-bg:rgba(127,212,159,.09);--cat-v:#aeb8c4;--cat-v-bg:rgba(174,184,196,.08)} }
+:root[data-theme="dark"]{--cat-p:#7fd49f;--cat-p-bg:rgba(127,212,159,.09);--cat-v:#aeb8c4;--cat-v-bg:rgba(174,184,196,.08)}
+#toolbar .grp.cat2{border-radius:8px;padding:3px 6px 3px 4px;gap:6px;border-right:none;margin-right:6px;border-left:3px solid var(--cc)}
+#toolbar .cat-p{--cc:var(--cat-p);background:var(--cat-p-bg)}
+#toolbar .cat-v{--cc:var(--cat-v);background:var(--cat-v-bg)}
+#toolbar .grp.cat2 .glabel{color:var(--cc);font-weight:700;font-size:13px}
+#toolbar .pseg{display:inline-flex;gap:2px;align-items:center;padding:0 4px;border-left:1px solid var(--line)}
+#toolbar .glabel+.pseg{border-left:none;padding-left:0}
+#toolbar .pb{display:inline-flex;align-items:center;gap:5px;font-size:13px;padding:5px 9px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--fg);cursor:pointer}
+#toolbar .pb:hover{background:var(--panel);border-color:var(--cc)}
+#toolbar .pb svg{width:17px;height:17px;stroke:var(--cc);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#toolbar .pb.pz{padding:5px 6px}
+#toolbar .pb:disabled{opacity:.45;cursor:default}
 #toolbar .cat-w{--cc:var(--cat-w);background:var(--cat-w-bg)}
 #toolbar .cat-m{--cc:var(--cat-m);background:var(--cat-m-bg)}
 #toolbar .cat-e{--cc:var(--cat-e);background:var(--cat-e-bg)}
@@ -281,20 +296,26 @@ span#docname:empty{display:none}
       <button class="tool" data-tool="redact" title="文字をクリックまたは範囲をドラッグ。保存時にページを画像化してデータごと削除します"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 5l16 14M20 5L4 19"/></svg>墨消し</button>
     </div>
     <div class="tbbreak"></div>
-    <div class="grp"><span class="glabel">ページ</span>
-      <button id="btnRotL" title="左に90°回転">↶ 回転</button>
-      <button id="btnRotR" title="右に90°回転">回転 ↷</button>
-      <button id="btnRotAll" title="開いている全ページを一度に回転">全ページ回転 ↷</button>
-      <button id="btnDelPage">ページ削除</button>
-      <button id="btnSaveSel" title="全ページを一覧で見ながら、削除・回転・並べ替え・抜き出しをする">ページを整理</button>
-      <button id="btnSplit" title="ページ数・ファイルサイズ・しおり・区切り位置で、いくつかのPDFに分けて元と同じフォルダに保存">✂ 分割</button>
-      <button id="btnOcr" title="スキャン・FAXの画像PDFの文字を読み取り、検索・コピー・文字消去ができるようにする">文字認識(OCR)</button>
+    <div class="grp cat2 cat-p"><span class="glabel">ページ</span>
+      <span class="pseg">
+      <button class="pb" id="btnRotL" title="このページを左に90°回転"><svg viewBox="0 0 24 24"><path d="M4 4v5h5"/><path d="M4.5 9A8 8 0 1 1 6 17"/></svg>左に回転</button>
+      <button class="pb" id="btnRotR" title="このページを右に90°回転"><svg viewBox="0 0 24 24"><path d="M20 4v5h-5"/><path d="M19.5 9A8 8 0 1 0 18 17"/></svg>右に回転</button>
+      <button class="pb" id="btnRotAll" title="開いている全ページを一度に右へ回転"><svg viewBox="0 0 24 24"><rect x="4" y="6" width="10" height="13" rx="1"/><path d="M8 3h11v14"/></svg>全ページ回転</button>
+      </span><span class="pseg">
+      <button class="pb" id="btnDelPage" title="今のページを削除"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>ページ削除</button>
+      <button class="pb" id="btnSaveSel" title="全ページを一覧で見ながら、削除・回転・並べ替え・抜き出しをする"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>ページを整理</button>
+      <button class="pb" id="btnSplit" title="ページ数・ファイルサイズ・しおり・区切り位置で、いくつかのPDFに分けて元と同じフォルダに保存"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 7.5L20 18M8.5 16.5L20 6"/></svg>分割</button>
+      </span><span class="pseg">
+      <button class="pb" id="btnOcr" title="スキャン・FAXの画像PDFの文字を読み取り、検索・コピー・文字消去ができるようにする"><svg viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/><path d="M8 10h8M8 14h5"/></svg>文字認識</button>
+      </span>
     </div>
-    <div class="grp"><span class="glabel">表示</span>
-      <button id="btnZoomOut">−</button>
-      <span id="zoomLbl" style="min-width:44px;text-align:center;font-variant-numeric:tabular-nums">100%</span>
-      <button id="btnZoomIn">＋</button>
-      <button id="btnFit">幅に合わせる</button>
+    <div class="grp cat2 cat-v"><span class="glabel">表示</span>
+      <span class="pseg">
+      <button class="pb pz" id="btnZoomOut" title="小さく"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M16.5 16.5L21 21"/></svg></button>
+      <span id="zoomLbl" style="min-width:48px;text-align:center;font-variant-numeric:tabular-nums;font-weight:600">100%</span>
+      <button class="pb pz" id="btnZoomIn" title="大きく"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M11 8v6M16.5 16.5L21 21"/></svg></button>
+      </span>
+      <button class="pb" id="btnFit" title="ページの幅を画面に合わせる"><svg viewBox="0 0 24 24"><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg>幅に合わせる</button>
     </div>
   </div>
 
