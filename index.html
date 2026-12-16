@@ -274,6 +274,7 @@ span#docname:empty{display:none}
       <button id="btnRotAll" title="開いている全ページを一度に回転">全ページ回転 ↷</button>
       <button id="btnDelPage">ページ削除</button>
       <button id="btnSaveSel" title="全ページを一覧で見ながら、削除・回転・並べ替え・抜き出しをする">ページを整理</button>
+      <button id="btnSplit" title="ページ数・ファイルサイズ・しおり・区切り位置で、いくつかのPDFに分けて元と同じフォルダに保存">✂ 分割</button>
       <button id="btnOcr" title="スキャン・FAXの画像PDFの文字を読み取り、検索・コピー・文字消去ができるようにする">文字認識(OCR)</button>
     </div>
     <div class="grp"><span class="glabel">表示</span>
@@ -1970,6 +1971,81 @@ async function saveSel(idx){
   busy(false);
 }
 
+// ---------- 分割（Acrobatの「文書を分割」と同じ考え方） ----------
+async function splitOutline(){
+  // 最上位のしおり → 現在のページ番号（0始まり）の一覧
+  const out=[];const posOf=new Map(state.pages.map((pg,i)=>[pg.src+':'+pg.idx,i]));
+  for(let si=0;si<state.sources.length;si++){const pdf=state.sources[si].pdf;let ol=null;try{ol=await pdf.getOutline();}catch(e){}
+    for(const it of (ol||[])){try{let d=it.dest;if(typeof d==='string')d=await pdf.getDestination(d);if(!d||!d[0])continue;const pi=typeof d[0]==='number'?d[0]:await pdf.getPageIndex(d[0]);const pos=posOf.get(si+':'+pi);if(pos!=null)out.push({title:String(it.title||'').trim(),pos});}catch(e){}}}
+  out.sort((a,b)=>a.pos-b.pos);const seen=new Set();return out.filter(o=>{if(seen.has(o.pos))return false;seen.add(o.pos);return true;});
+}
+const sEsc=t=>String(t??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+function splitSafe(t){return String(t||'').replace(/[\\/:*?"<>|\r\n\t]+/g,'_').replace(/\s+/g,' ').trim().slice(0,60);}
+async function splitDialog(){
+  if(!state.pages.length||state.isSample&&!state.docName){msg('先にPDFを開いてください');return;}
+  const n=state.pages.length;if(n<2){msg('1ページだけのPDFは分割できません');return;}
+  busy(true,'しおりを確認中…');let marks=[];try{marks=await splitOutline();}catch(e){}busy(false);
+  const base=splitSafe(baseName())||'document';
+  const where=drive.fileId?`ドライブの、元のファイル「${sEsc(drive.name||state.docName)}」と同じフォルダ`:(state.localHandle?`パソコンの、元のファイル「${sEsc(state.localHandle.name)}」と同じフォルダ（保存のときにフォルダの確認が出ます）`:'パソコンのフォルダ（保存のときに保存先のフォルダを選びます。元のファイルがあるフォルダを選んでください）');
+  const R='display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer';
+  const ok=await dialog({title:'✂ PDFを分割',wide:true,ok:'分割して保存',body:`
+    <p style="margin:0 0 8px">「${sEsc(state.docName||base)}」（全${n}ページ）を、いくつかのPDFに分けます。</p>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <label style="${R}"><input type="radio" name="spM" value="pages" checked> <b>ページ数</b>：最大 <input type="number" id="spN" min="1" max="${n}" value="${Math.min(n-1,Math.max(1,Math.ceil(n/2)))}" style="width:70px"> ページずつ</label>
+      <label style="${R}"><input type="radio" name="spM" value="size"> <b>ファイルサイズ</b>：1ファイル最大 <input type="number" id="spMB" min="0.1" step="0.1" value="2" style="width:70px"> MB</label>
+      <label style="${R};${marks.length?'':'opacity:.5'}"><input type="radio" name="spM" value="mark" ${marks.length?'':'disabled'}> <b>最上位のしおり</b>：${marks.length?`しおり${marks.length}個の位置で分ける（ファイル名にしおりの名前を付ける）`:'このPDFにはしおりがありません'}</label>
+      <label style="${R}"><input type="radio" name="spM" value="at"> <b>区切る場所を指定</b>：<input type="text" id="spAt" placeholder="例：3, 7（3ページ目と7ページ目の後で区切る）" style="flex:1"></label>
+    </div>
+    <label class="f" style="margin-top:10px">ファイル名（後ろに _Part1, _Part2 … が付きます）<input type="text" id="spBase" value="${sEsc(base)}" style="width:100%"></label>
+    <div id="spPrev" style="margin-top:8px;padding:8px 10px;background:var(--soft,#f4f7f2);border-radius:8px;font-size:13px;max-height:160px;overflow:auto"></div>
+    <p class="muted" style="margin:8px 0 0;font-size:12px">保存先：${where}<br>元のファイルはそのまま残ります。</p>`,
+    onOpen:()=>{const upd=()=>{const pl=splitPlan(marks,true);const bn=splitSafe($('#spBase').value)||base;$('#spPrev').innerHTML=pl.err?`<span style="color:#b5473c">${sEsc(pl.err)}</span>`:pl.size?'ファイルサイズで分けるときは、保存のときに大きさを測って区切ります。':`<b>${pl.parts.length}個のファイルになります</b><br>`+pl.parts.map((g,k)=>`${sEsc(splitName(bn,k,g))}　…　${g.idx[0]+1}${g.idx.length>1?'〜'+(g.idx[g.idx.length-1]+1):''}ページ（${g.idx.length}枚）`).join('<br>');};
+      $('#mBody').addEventListener('input',upd);$('#mBody').addEventListener('change',upd);upd();}});
+  if(!ok)return;
+  const bn=splitSafe($('#spBase').value)||base;let plan=splitPlan(marks,false);
+  if(plan.err){await dialog({title:'分割できません',body:`<p>${sEsc(plan.err)}</p>`,cancel:null});return;}
+  try{
+    if(plan.size){busy(true,'ページごとの大きさを測っています…');const lim=plan.size*1024*1024;const sz=[];for(let i=0;i<n;i++){sz.push((await buildPdf([i])).length);busy(true,`ページごとの大きさを測っています…（${i+1}/${n}）`);}
+      const parts=[];let cur=[],tot=0;for(let i=0;i<n;i++){if(cur.length&&tot+sz[i]>lim){parts.push({idx:cur});cur=[];tot=0;}cur.push(i);tot+=sz[i];}if(cur.length)parts.push({idx:cur});plan={parts};}
+    if(plan.parts.length<2){busy(false);await dialog({title:'分割できません',body:'<p>この条件だと1つのファイルのままです。条件を変えてください。</p>',cancel:null});return;}
+    // 保存先
+    let dir=null;
+    if(!drive.fileId){
+      if(window.showDirectoryPicker){busy(false);try{dir=await window.showDirectoryPicker({id:'wcpdf-split',mode:'readwrite',startIn:state.localHandle||'documents'});}catch(e){if(e&&e.name==='AbortError'){msg('分割を取りやめました');return;}dir=null;}}
+    }
+    const made=[];let warn='';
+    for(let k=0;k<plan.parts.length;k++){const g=plan.parts[k];const name=splitName(bn,k,g);
+      busy(true,`分割して保存中…（${k+1}/${plan.parts.length}）${name}`);
+      const bytes=await buildPdf(g.idx);
+      if(drive.fileId){const r=await splitDriveSave(bytes,name);if(r.fallback)warn=r.fallback;}
+      else if(dir){const fh=await dir.getFileHandle(name,{create:true});const w=await fh.createWritable();await w.write(bytes);await w.close();}
+      else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},3000);await new Promise(r=>setTimeout(r,400));}
+      made.push({name,pages:g.idx.length,kb:Math.round(bytes.length/1024)});}
+    busy(false);
+    const place=drive.fileId?(warn||'元のファイルと同じフォルダ（ドライブ）'):(dir?`フォルダ「${sEsc(dir.name)}」`:'ダウンロードフォルダ');
+    bigToast('✂ 分割しました',`${made.length}個のファイルを${drive.fileId&&!warn?'同じフォルダ':''}に保存`);
+    await dialog({title:`分割しました（${made.length}個）`,cancel:null,ok:'閉じる',body:`<p>保存先：${place}</p><div style="font-size:14px;line-height:1.8">${made.map(m=>`📄 ${sEsc(m.name)}　<span class="muted">${m.pages}ページ・${m.kb} KB</span>`).join('<br>')}</div>`});
+  }catch(e){console.error(e);busy(false);await dialog({title:'分割に失敗しました',body:`<p>${sEsc((e&&e.message)||String(e))}</p>`,cancel:null});}
+}
+function splitName(bn,k,g){return `${bn}_Part${k+1}${g.title?'_'+splitSafe(g.title):''}.pdf`;}
+function splitPlan(marks,preview){
+  const n=state.pages.length;const m=(document.querySelector('input[name=spM]:checked')||{}).value||'pages';
+  const cut=starts=>{const st=[...new Set(starts.filter(x=>x>0&&x<n))].sort((a,b)=>a-b);const parts=[];let s=0;for(const x of [...st,n]){if(x>s)parts.push({idx:Array.from({length:x-s},(_,i)=>s+i)});s=x;}return parts;};
+  if(m==='pages'){const k=parseInt($('#spN').value,10);if(!(k>=1))return {err:'ページ数を1以上で入れてください'};if(k>=n)return {err:`全部で${n}ページなので、${n-1}以下にしてください`};const st=[];for(let i=k;i<n;i+=k)st.push(i);return {parts:cut(st)};}
+  if(m==='size'){const v=parseFloat($('#spMB').value);if(!(v>0))return {err:'大きさ（MB）を入れてください'};return {size:v,parts:[]};}
+  if(m==='mark'){if(!marks.length)return {err:'しおりがありません'};const st=marks.map(x=>x.pos);const parts=cut(st);
+    parts.forEach(g=>{const mk=marks.find(x=>x.pos===g.idx[0]);if(mk)g.title=mk.title;});return {parts};}
+  const raw=($('#spAt').value||'').split(/[,、\s]+/).map(x=>parseInt(x,10)).filter(x=>x>=1&&x<n);
+  if(!raw.length)return {err:`区切るページ番号を入れてください（1〜${n-1}）`};return {parts:cut(raw)};
+}
+async function splitDriveSave(bytes,name){
+  const blob=new Blob([bytes],{type:'application/pdf'});
+  const make=parents=>{const fd=new FormData();fd.append('metadata',new Blob([JSON.stringify({name,mimeType:'application/pdf',parents})],{type:'application/json'}));fd.append('file',blob);
+    return driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name&supportsAllDrives=true',{method:'POST',body:fd});};
+  if(!drive.parents.length){await make(undefined);return {fallback:'マイドライブ（元のフォルダが分からなかったため）'};}
+  try{await make(drive.parents);return {};}catch(e){await make(undefined);return {fallback:'マイドライブ直下（元のフォルダに保存する権限がなかったため）'};}
+}
+
 // ---------- page ops ----------
 function rotatePage(d){const pg=state.pages[state.cur];if(!pg)return;pushHistory();pg.rot=(pg.rot+d+360)%360;renderThumbs();fitWidth();}
 function deletePage(){const pg=state.pages[state.cur];if(!pg)return;pushHistory();state.pages.splice(state.cur,1);state.cur=Math.min(state.cur,state.pages.length-1);renderThumbs();showPage(state.cur);}
@@ -1977,11 +2053,18 @@ function addBlank(){pushHistory();const ref=state.pages[state.cur];const w=ref?r
   state.pages.splice(state.cur+1,0,{id:nextId++,blank:true,intrinsic:0,rot:0,w,h,items:[]});$('#stage').hidden=false;$('#empty').hidden=true;renderThumbs();showPage(state.cur+1);}
 
 // ---------- wiring ----------
-$('#fileIn').onchange=()=>{openFiles(Array.from($('#fileIn').files),$('#fileIn').dataset.append==='1');$('#fileIn').value='';};
-const pick=append=>{$('#fileIn').dataset.append=append?'1':'0';$('#fileIn').click();};
+$('#fileIn').onchange=()=>{if($('#fileIn').dataset.append!=='1'){drive.fileId=null;drive.parents=[];}openFiles(Array.from($('#fileIn').files),$('#fileIn').dataset.append==='1');$('#fileIn').value='';};
+const pick=async append=>{
+  if(!append&&window.showOpenFilePicker){
+    try{const hs=await window.showOpenFilePicker({multiple:true,types:[{description:'PDF',accept:{'application/pdf':['.pdf']}}]});
+      const files=[];for(const h of hs)files.push(await h.getFile());if(!files.length)return;
+      drive.fileId=null;drive.parents=[];await openFiles(files,false);state.localHandle=hs.length===1?hs[0]:null;showDocName();return;}
+    catch(e){if(e&&e.name==='AbortError')return;}
+  }
+  $('#fileIn').dataset.append=append?'1':'0';$('#fileIn').click();};
 $('#btnOpen').onclick=()=>pick(false);$('#btnOpen2').onclick=()=>pick(false);$('#btnAdd').onclick=()=>pick(true);
 $('#btnSample').onclick=makeSample;$('#btnWSched').onclick=schedListDialog;$('#btnWMeet').onclick=()=>sendDialog({kind:'担当者会議'});$('#btnWShokai').onclick=()=>sendDialog({kind:'照会',shokai:true});$('#btnWLog').onclick=sendLogDialog;$('#btnBlank').onclick=addBlank;
-$('#btnSave').onclick=saveAll;$('#btnSend').onclick=()=>sendDialog();$('#btnSendLog').onclick=sendLogDialog;$('#btnMeeting').onclick=()=>sendDialog({kind:'担当者会議'});$('#btnSched').onclick=schedListDialog;$('#btnShokai').onclick=()=>sendDialog({kind:'照会',shokai:true});$('#btnSaveSel').onclick=openOrganize;
+$('#btnSave').onclick=saveAll;$('#btnSplit').onclick=()=>splitDialog();$('#btnSend').onclick=()=>sendDialog();$('#btnSendLog').onclick=sendLogDialog;$('#btnMeeting').onclick=()=>sendDialog({kind:'担当者会議'});$('#btnSched').onclick=schedListDialog;$('#btnShokai').onclick=()=>sendDialog({kind:'照会',shokai:true});$('#btnSaveSel').onclick=openOrganize;
 $('#btnUndo').onclick=undo;$('#btnUndo').disabled=true;
 // ---------- 文字認識（OCR）：Tesseract をブラウザ内で動かす。画像は外に送らない ----------
 let ocrWorker=null;
