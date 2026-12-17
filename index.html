@@ -2269,11 +2269,11 @@ function wcChime(){try{const AC=window.AudioContext||window.webkitAudioContext;i
   return true;}catch(e){return false;}}
 (function(){const btn=$('#wcSound');const on=()=>{try{return localStorage.getItem(SND_KEY)!=='off';}catch(e){return true;}};const show=()=>{if(btn){btn.textContent=on()?'🔔':'🔕';btn.title=on()?'起動音：オン（押すとオフ）':'起動音：オフ（押すとオン）';}};show();
   if(btn)btn.onclick=async()=>{try{localStorage.setItem(SND_KEY,on()?'off':'on');}catch(e){}show();if(on()){try{const AC=window.AudioContext||window.webkitAudioContext;const ac=wcChime.ac||(wcChime.ac=new AC());await ac.resume();}catch(e){}wcChime();}};
-  // ロゴが上がりきる少し前（約0.4秒後）に鳴らす。ブラウザが「まだ操作されていない」として音を止めた場合は、最初のクリックで一度だけ鳴らす
+  // ロゴが動き出すのと同時（画面が出てから約0.15秒後）に鳴らす。ブラウザが「まだ操作されていない」として音を止めた場合は、最初のクリックで一度だけ鳴らす
   if(!on()||$('#empty').offsetParent===null)return;
   // ブラウザは「まだ一度もクリックされていないページ」の音を止める。止められていたら、最初のクリック（またはキー入力）で音を許可してもらってから鳴らす
-  const tryNow=async()=>{try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;const ac=wcChime.ac||(wcChime.ac=new AC());if(ac.state!=='running'){await Promise.race([ac.resume(),new Promise(r=>setTimeout(r,300))]);}return ac.state==='running'&&wcChime();}catch(e){return false;}};
-  setTimeout(async()=>{if(await tryNow())return;let done=false;const once=async()=>{if(done)return;done=true;['pointerdown','keydown','touchstart'].forEach(ev=>document.removeEventListener(ev,once,true));if(!on())return;try{await wcChime.ac.resume();}catch(e){}wcChime();};['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,once,true));},420);})();
+  const tryNow=async()=>{try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;const ac=wcChime.ac||(wcChime.ac=new AC());if(ac.state!=='running'){await Promise.race([ac.resume(),new Promise(r=>setTimeout(r,60))]);}return ac.state==='running'&&wcChime();}catch(e){return false;}};
+  setTimeout(async()=>{if(await tryNow())return;let done=false;const once=async()=>{if(done)return;done=true;['pointerdown','keydown','touchstart'].forEach(ev=>document.removeEventListener(ev,once,true));if(!on())return;try{await wcChime.ac.resume();}catch(e){}wcChime();};['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,once,true));},(()=>{let p0=0;try{const e=performance.getEntriesByType('paint').find(x=>x.name==='first-paint'||x.name==='first-contentful-paint');p0=e?e.startTime:performance.now();}catch(e){}return Math.max(0,Math.round(p0+150-performance.now()));})());})();
 // サイドパネル等から「?view=sendlog」「?view=send」「?view=meeting」で開かれたら、その画面を自動で出す
 (function(){const v=new URLSearchParams(location.search).get('view');if(!v)return;
   let mi=null;try{const q=new URLSearchParams(location.search).get('mi');if(q)mi=JSON.parse(q);}catch(e){}
