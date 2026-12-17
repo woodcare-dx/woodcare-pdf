@@ -261,6 +261,7 @@ span#docname:empty{display:none}
     <button class="togglebtn" id="btnPages">ページ一覧</button>
     <button class="togglebtn" id="btnProps">設定</button>
     <a id="btnHelp" href="help/" target="_blank" rel="noopener" title="操作説明書を別タブで開く" style="text-decoration:none"><button type="button">？ 説明書</button></a>
+    <button id="btnPrint" title="書き込みを入れたまま、紙に印刷します（Ctrl+P）">🖨 印刷</button>
     <button id="btnSave" class="accent">保存</button>
     <button id="btnSend" title="メールまたはFAX（eFax）で外部へ送る">✉ 外部へ送信</button>
     <button id="btnSendLog" title="送ったものと返事の状況">📋 送信の記録</button>
@@ -277,6 +278,7 @@ span#docname:empty{display:none}
     <div class="grp cat cat-w"><span class="glabel">入力</span>
       <button class="tool" data-tool="text"><svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v14M9 19h6"/></svg>文字</button>
       <button class="tool" data-tool="date"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>日付</button>
+      <button class="tool" data-tool="check" title="クリックした所にレ点（✓）を付けます。□のマスの中なら、マスに合わせた大きさで真ん中に付きます。付けたレ点をもう一度クリックすると消えます"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6"/></svg>レ点</button>
       <button class="tool" data-tool="snippet" title="よく使う文（受領しました、事業所名など）をワンクリックで置く"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 10h16M4 15h10"/><path d="M16 19l2 2 4-4"/></svg>定型文</button>
       <button class="tool" data-tool="hanko"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9 10h6"/></svg>印影</button>
       <button class="tool" data-tool="image"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg>画像</button>
@@ -630,11 +632,15 @@ function renderOverlay(){
       else if(it.type==='line'||it.type==='arrow'){el=document.createElementNS(ns,'g');const l=document.createElementNS(ns,'line');l.setAttribute('x1',it.x1);l.setAttribute('y1',it.y1);l.setAttribute('x2',it.x2);l.setAttribute('y2',it.y2);el.appendChild(l);
         if(it.type==='arrow'){const h=arrowHead(it);const p=document.createElementNS(ns,'polyline');p.setAttribute('points',h.map(q=>q.join(',')).join(' '));el.appendChild(p);}}
       else if(it.type==='pen'){el=document.createElementNS(ns,'polyline');el.setAttribute('points',it.points.map(q=>q.join(',')).join(' '));}
+      else if(it.type==='check'){el=document.createElementNS(ns,'polyline');el.setAttribute('points',checkPts(it).map(q=>q.join(',')).join(' '));
+        // 細い線でもクリックしやすいよう、透明な四角を下に敷く
+        const hit=document.createElementNS(ns,'rect');hit.setAttribute('x',it.x);hit.setAttribute('y',it.y);hit.setAttribute('width',it.w);hit.setAttribute('height',it.h);hit.setAttribute('fill','transparent');hit.dataset.id=it.id;svg.appendChild(hit);}
       if(!el)continue;
       el.dataset.id=it.id;
       if(it.type==='highlight'){el.setAttribute('fill',it.fill);el.setAttribute('fill-opacity','.4');el.setAttribute('stroke','none');el.style.mixBlendMode='multiply';}
       else if(it.type==='whiteout'){el.setAttribute('fill','#fff');el.style.stroke=state.sel===it.id?'var(--sel)':'#d5d9e0';el.setAttribute('stroke-width','.6');el.setAttribute('vector-effect','non-scaling-stroke');}
       else if(it.type==='redact'){el.setAttribute('fill',it.fill);el.classList.add('redact');}
+      else if(it.type==='check'){el.setAttribute('fill','none');el.setAttribute('stroke',it.stroke);el.setAttribute('stroke-width',checkW(it));el.setAttribute('stroke-linecap','round');el.setAttribute('stroke-linejoin','round');}
       else{el.setAttribute('fill','none');el.setAttribute('stroke',it.stroke);el.setAttribute('stroke-width',it.width);el.setAttribute('stroke-linecap','round');el.setAttribute('stroke-linejoin','round');}
       svg.appendChild(el);
     }
@@ -717,6 +723,7 @@ async function detectLines(pg){
   const rawH=[];for(let y=0;y<H;y++){let run=0;const row=y*W;for(let x=0;x<=W;x++){const on=x<W&&dark[row+x];if(on)run++;else{if(run>=minH)rawH.push({y,x1:x-run,x2:x});run=0;}}}
   const rawV=[];for(let x=0;x<W;x++){let run=0;for(let y=0;y<=H;y++){const on=y<H&&dark[y*W+x];if(on)run++;else{if(run>=minV)rawV.push({x,y1:y-run,y2:y});run=0;}}}
   const res={h:merge(rawH,'y','x1','x2'),v:merge(rawV,'x','y1','y2')};
+  Object.defineProperty(res,'bmp',{value:{dark,W,H,S},enumerable:false}); // 小さな□（チェック欄）探し用
   lineCache.set(pg.id,res);return res;
 }
 function cellAt(lines,x,y){ // 点(x,y)を囲む最も近い上下左右の罫線からマスを求める（pt単位）
@@ -733,6 +740,23 @@ function showCellHint(cell){
   const g=$('#cellhint');g.innerHTML='';hintCell=cell;if(!cell)return;
   const r=document.createElementNS('http://www.w3.org/2000/svg','rect');r.setAttribute('x',cell.x);r.setAttribute('y',cell.y);r.setAttribute('width',cell.w);r.setAttribute('height',cell.h);r.setAttribute('rx',1);g.appendChild(r);
 }
+function smallBoxAt(lines,x,y){ // クリック位置を囲む小さな□（チェック欄）を探す（pt単位）
+  const b=lines&&lines.bmp;if(!b)return null;const {dark,W,H,S}=b;const px=Math.round(x*S),py=Math.round(y*S),lim=Math.round(24*S);
+  const at=(a,c)=>a>=0&&c>=0&&a<W&&c<H&&dark[c*W+a];
+  // クリックが枠線の上なら、少し内側から探す
+  let cx=px,cy=py;if(at(cx,cy)){let ok=false;for(const [dx,dy] of [[2,2],[-2,2],[2,-2],[-2,-2],[3,0],[-3,0],[0,3],[0,-3]]){if(!at(px+dx*S,py+dy*S)){cx=px+dx*S;cy=py+dy*S;ok=true;break;}}if(!ok)return null;}
+  const scan=(dx,dy)=>{for(let i=1;i<=lim;i++){if(at(cx+dx*i,cy+dy*i))return i;}return null;};
+  const L=scan(-1,0),R=scan(1,0),T=scan(0,-1),B=scan(0,1);if(!L||!R||!T||!B)return null;
+  const x0=cx-L,x1=cx+R,y0=cy-T,y1=cy+B;const w=(x1-x0)/S,h=(y1-y0)/S;
+  if(w<4||h<4||w>40||h>40||Math.max(w,h)/Math.min(w,h)>1.8)return null;
+  // 4辺が線としてつながっているか確かめる
+  const edge=(xa,ya,xb,yb)=>{let n=0,on=0;const st=Math.max(Math.abs(xb-xa),Math.abs(yb-ya));for(let i=0;i<=st;i++){const xx=Math.round(xa+(xb-xa)*i/st),yy=Math.round(ya+(yb-ya)*i/st);n++;if(at(xx,yy)||at(xx+1,yy)||at(xx-1,yy)||at(xx,yy+1)||at(xx,yy-1))on++;}return on/n;};
+  const m=Math.round(1*S);
+  if(edge(x0,y0+m,x0,y1-m)<.8||edge(x1,y0+m,x1,y1-m)<.8||edge(x0+m,y0,x1-m,y0)<.8||edge(x0+m,y1,x1-m,y1)<.8)return null;
+  return {x:x0/S,y:y0/S,w,h};
+}
+function checkPts(it){return [[it.x+it.w*0.1,it.y+it.h*0.55],[it.x+it.w*0.4,it.y+it.h*0.85],[it.x+it.w*0.92,it.y+it.h*0.15]];}
+function checkW(it){return Math.max(1,it.w*0.13);}
 function arrowHead(it){const a=Math.atan2(it.y2-it.y1,it.x2-it.x1),L=Math.max(8,it.width*4);
   return [[it.x2-L*Math.cos(a-.5),it.y2-L*Math.sin(a-.5)],[it.x2,it.y2],[it.x2-L*Math.cos(a+.5),it.y2-L*Math.sin(a+.5)]];}
 function bbox(it){
@@ -874,6 +898,15 @@ ov.addEventListener('pointerdown',async ev=>{
     pg.items.push({id:nextId++,type:'image',x:x-sz/2,y:y-sz/2,w:sz,h:sz,src});state.sel=pg.items[pg.items.length-1].id;setTool('select');renderOverlay();return;}
   if(t==='image'){
     const inp=$('#imgIn');inp.value='';inp.onchange=async()=>{const f=inp.files[0];if(!f)return;const src=await fileToDataUrl(f);const im=await loadImg(src);pushHistory();const w=Math.min(200,pg.w-x),h=w*im.height/im.width;pg.items.push({id:nextId++,type:'image',x,y,w,h,src});state.sel=pg.items[pg.items.length-1].id;setTool('select');renderOverlay();};inp.click();return;}
+  if(t==='check'){
+    // すでにあるレ点をクリック → 消す（付け間違いの取り消し）
+    const hitC=[...pg.items].reverse().find(i=>i.type==='check'&&x>=i.x-2&&x<=i.x+i.w+2&&y>=i.y-2&&y<=i.y+i.h+2);
+    if(hitC){pushHistory();pg.items=pg.items.filter(i=>i!==hitC);renderOverlay();return;}
+    let cell=null;try{const lines=lineCache.get(pg.id)||await detectLines(pg);cell=smallBoxAt(lines,x,y)||cellAt(lines,x,y);}catch(e){}
+    let it;
+    if(cell&&cell.w<=40&&cell.h<=40){const sz=Math.min(cell.w,cell.h)*0.9;it={x:cell.x+(cell.w-sz)/2,y:cell.y+(cell.h-sz)/2,w:sz,h:sz};}
+    else{const sz=14;it={x:x-sz*0.45,y:y-sz*0.75,w:sz,h:sz};}
+    pushHistory();Object.assign(it,{id:nextId++,type:'check',stroke:s.stroke});pg.items.push(it);renderOverlay();return;}
   if(t==='pen'){pushHistory();const it={id:nextId++,type:'pen',points:[[x,y]],stroke:s.stroke,width:s.width};pg.items.push(it);drag={mode:'pen',it};ov.setPointerCapture(ev.pointerId);renderOverlay();return;}
   if(t==='line'||t==='arrow'){pushHistory();const it={id:nextId++,type:t,x1:x,y1:y,x2:x,y2:y,stroke:s.stroke,width:s.width};pg.items.push(it);drag={mode:'line',it};ov.setPointerCapture(ev.pointerId);return;}
   if(t==='rect'||t==='ellipse'||t==='highlight'||t==='whiteout'){pushHistory();const it={id:nextId++,type:t,x,y,w:0,h:0,stroke:s.stroke,width:s.width,fill:s.hl};pg.items.push(it);drag={mode:'box',it,sx:x,sy:y};ov.setPointerCapture(ev.pointerId);return;}
@@ -887,7 +920,7 @@ ov.addEventListener('pointermove',ev=>{
     renderOverlay();}
   else if(drag.mode==='resize'){const o=drag.o;
     if(it.type==='line'||it.type==='arrow'){it.x2=x;it.y2=y;}
-    else{it.w=Math.max(8,o.w+(x-drag.sx));if(it.type==='image')it.h=it.w*o.h/o.w;else if(it.type==='text'){it.h=Math.max(it.size*1.3,o.h+(y-drag.sy));if(it.line)fitLine(it);}else it.h=Math.max(8,o.h+(y-drag.sy));}
+    else{it.w=Math.max(8,o.w+(x-drag.sx));if(it.type==='image'||it.type==='check')it.h=it.w*o.h/o.w;else if(it.type==='text'){it.h=Math.max(it.size*1.3,o.h+(y-drag.sy));if(it.line)fitLine(it);}else it.h=Math.max(8,o.h+(y-drag.sy));}
     renderOverlay();}
   else if(drag.mode==='pen'){const l=it.points[it.points.length-1];if(Math.hypot(l[0]-x,l[1]-y)>1){it.points.push([x,y]);const el=$('#shapes').querySelector(`[data-id="${it.id}"]`);if(el)el.setAttribute('points',it.points.map(q=>q.join(',')).join(' '));}}
   else if(drag.mode==='line'){it.x2=x;it.y2=y;renderOverlay();}
@@ -928,6 +961,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&e.target.closest&&e.target.closest('#overlay')){e.target.blur();setTool('select');return;}
   if(e.target.tagName==='TEXTAREA'||e.target.tagName==='INPUT')return;
   if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();undo();return;}
+  if((e.ctrlKey||e.metaKey)&&(e.key==='p'||e.key==='P')&&state.pages.length&&$('#modal').hidden){e.preventDefault();printDoc();return;}
   if(e.key==='Backspace'){ // 文字枠が選ばれているだけなら、枠を消さずに末尾の1文字を消す（Deleteキーは枠ごと削除）
     const pg0=state.pages[state.cur];const it0=pg0&&pg0.items.find(x=>x.id===state.sel);
     if(it0&&it0.type==='text'){const ta=ov.querySelector(`.item[data-id="${it0.id}"] textarea`);if(ta){e.preventDefault();ta.focus();const n=ta.value.length;if(n){ta.value=ta.value.slice(0,n-1);ta.setSelectionRange(n-1,n-1);ta.dispatchEvent(new Event('input'));}return;}}
@@ -1071,6 +1105,8 @@ async function drawItem(doc,page,vp,it){
   else if(it.type==='line'||it.type==='arrow'){
     const seg=(a,b)=>{const p=vp.convertToPdfPoint(a[0],a[1]),q=vp.convertToPdfPoint(b[0],b[1]);page.drawLine({start:{x:p[0],y:p[1]},end:{x:q[0],y:q[1]},thickness:it.width,color:hexToRgb(it.stroke),lineCap:LineCapStyle.Round});};
     seg([it.x1,it.y1],[it.x2,it.y2]);if(it.type==='arrow'){const h=arrowHead(it);seg(h[0],h[1]);seg(h[1],h[2]);}}
+  else if(it.type==='check'){const pts=checkPts(it).map(p=>vp.convertToPdfPoint(p[0],p[1]));
+    for(let i=1;i<pts.length;i++)page.drawLine({start:{x:pts[i-1][0],y:pts[i-1][1]},end:{x:pts[i][0],y:pts[i][1]},thickness:checkW(it),color:hexToRgb(it.stroke),lineCap:LineCapStyle.Round});}
   else if(it.type==='pen'){const pts=it.points.map(p=>vp.convertToPdfPoint(p[0],p[1]));if(pts.length===1)pts.push(pts[0]);
     for(let i=1;i<pts.length;i++)page.drawLine({start:{x:pts[i-1][0],y:pts[i-1][1]},end:{x:pts[i][0],y:pts[i][1]},thickness:it.width,color:hexToRgb(it.stroke),lineCap:LineCapStyle.Round});}
 }
@@ -2005,6 +2041,22 @@ async function saveSel(idx){
   busy(false);
 }
 
+// ---------- 紙に印刷（書き込みを入れたPDFを作って、ブラウザの印刷画面を出す） ----------
+async function printDoc(){
+  if(!state.pages.length){msg('先にPDFを開いてください');return;}
+  try{
+    busy(true,'印刷の準備中…');
+    const bytes=await buildPdf(state.pages.map((_,i)=>i));
+    const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+    busy(false);
+    let fr=document.getElementById('printFrame');if(fr)fr.remove();
+    fr=document.createElement('iframe');fr.id='printFrame';fr.style.cssText='position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';
+    let done=false;
+    fr.onload=()=>{setTimeout(()=>{if(done)return;done=true;try{fr.contentWindow.focus();fr.contentWindow.print();}catch(e){window.open(url,'_blank');msg('別タブで開きました。そこで印刷ボタンを押してください');}},400);};
+    fr.src=url;document.body.appendChild(fr);
+    setTimeout(()=>URL.revokeObjectURL(url),10*60*1000);
+  }catch(e){console.error(e);busy(false);await dialog({title:'印刷できませんでした',body:`<p>${String((e&&e.message)||e).replace(/</g,'&lt;')}</p>`,cancel:null});}
+}
 // ---------- 分割（Acrobatの「文書を分割」と同じ考え方） ----------
 async function splitOutline(){
   // 最上位のしおり → 現在のページ番号（0始まり）の一覧
@@ -2098,7 +2150,7 @@ const pick=async append=>{
   $('#fileIn').dataset.append=append?'1':'0';$('#fileIn').click();};
 $('#btnOpen').onclick=()=>pick(false);$('#btnOpen2').onclick=()=>pick(false);$('#btnAdd').onclick=()=>pick(true);
 $('#btnSample').onclick=makeSample;$('#btnWSched').onclick=schedListDialog;$('#btnWMeet').onclick=()=>sendDialog({kind:'担当者会議'});$('#btnWShokai').onclick=()=>sendDialog({kind:'照会',shokai:true});$('#btnWLog').onclick=sendLogDialog;$('#btnBlank').onclick=addBlank;
-$('#btnSave').onclick=saveAll;$('#btnSplit').onclick=()=>splitDialog();$('#btnSend').onclick=()=>sendDialog();$('#btnSendLog').onclick=sendLogDialog;$('#btnMeeting').onclick=()=>sendDialog({kind:'担当者会議'});$('#btnSched').onclick=schedListDialog;$('#btnShokai').onclick=()=>sendDialog({kind:'照会',shokai:true});$('#btnSaveSel').onclick=openOrganize;
+$('#btnSave').onclick=saveAll;$('#btnPrint').onclick=()=>printDoc();$('#btnSplit').onclick=()=>splitDialog();$('#btnSend').onclick=()=>sendDialog();$('#btnSendLog').onclick=sendLogDialog;$('#btnMeeting').onclick=()=>sendDialog({kind:'担当者会議'});$('#btnSched').onclick=schedListDialog;$('#btnShokai').onclick=()=>sendDialog({kind:'照会',shokai:true});$('#btnSaveSel').onclick=openOrganize;
 $('#btnUndo').onclick=undo;$('#btnUndo').disabled=true;
 // ---------- 文字認識（OCR）：Tesseract をブラウザ内で動かす。画像は外に送らない ----------
 let ocrWorker=null;
