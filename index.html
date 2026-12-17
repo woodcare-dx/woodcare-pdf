@@ -450,6 +450,8 @@ const pdfjs=window.pdfjsLib; /* the worker code is embedded above as window.pdfj
 const {PDFDocument,degrees,rgb,LineCapStyle,BlendMode}=window.PDFLib;
 
 // ---------- state ----------
+// 埋め込まれていない日本語フォント（小塚明朝など）を表示するための対応表（CMap）
+const PDFJS_OPTS={cMapUrl:new URL('vendor/cmaps/',location.href).href,cMapPacked:true,useSystemFonts:true};
 const state={sources:[],pages:[],cur:-1,zoom:1,tool:'select',sel:null,history:[],docName:'',
   style:{color:'#1f2530',size:12,bold:false,stroke:'#c8321e',width:2,hl:'#ffe600'}};
 let nextId=1, downloads=null;
@@ -484,7 +486,7 @@ async function openFiles(files,append){
       const bytes=new Uint8Array(await f.arrayBuffer());
       let pdf=null,password;
       for(;;){
-        try{pdf=await pdfjs.getDocument({data:bytes.slice(0),password}).promise;break;}
+        try{pdf=await pdfjs.getDocument({data:bytes.slice(0),password,...PDFJS_OPTS}).promise;break;}
         catch(e){
           if(e&&e.name==='PasswordException'){
             const ok=await dialog({title:'パスワード付きPDF',body:`<p>「${f.name}」を開くにはパスワードが必要です。</p><input type="text" id="pw" placeholder="パスワード" style="width:100%">`});
@@ -1204,7 +1206,7 @@ async function buildPdf(indices){
 // 保存されるPDFそのものを小さく描いて見せる（回転・書き込み・墨消しを焼き込んだ後の姿）
 window.pvBig=function(img){const d=document.createElement('div');d.className='pvbig';d.innerHTML=`<div class="cap">クリックか Esc で閉じます</div><img src="${img.src}">`;const close=()=>{d.remove();document.removeEventListener('keydown',k);};const k=e=>{if(e.key==='Escape'){e.stopPropagation();close();}};d.onclick=close;document.addEventListener('keydown',k,true);document.body.appendChild(d);}
 async function previewHtml(bytes,max=10){
-  const doc=await pdfjs.getDocument({data:bytes.slice(0)}).promise;
+  const doc=await pdfjs.getDocument({data:bytes.slice(0),...PDFJS_OPTS}).promise;
   const n=doc.numPages;let html='<div class="pv">';
   for(let i=1;i<=Math.min(n,max);i++){
     const pg=await doc.getPage(i);const vp0=pg.getViewport({scale:1});const sc=Math.min(1400/vp0.height,2);const vp=pg.getViewport({scale:sc});
